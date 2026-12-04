@@ -21,7 +21,8 @@ const inputCls = "w-full border p-1.5 rounded-lg text-sm";
 const Permissions = () => {
   const myRoleId = localStorage.getItem("roleId");
   const isFacultyStaff = myRoleId === "3";
-  const isAdmin = myRoleId === String(ADMIN_ROLE_ID); // นำเข้าข้อมูลอาจารย์ได้เฉพาะแอดมิน (server ตรวจซ้ำ)
+  // นำเข้าข้อมูลอาจารย์: แอดมินและเจ้าหน้าที่ประจำคณะ (server ตรวจซ้ำ)
+  const canImportTeachers = myRoleId === String(ADMIN_ROLE_ID) || isFacultyStaff;
   // เจ้าหน้าที่ประจำคณะกำหนดบทบาทแอดมินไม่ได้ (server ตรวจซ้ำอีกชั้น)
   const assignableRoles = (list) =>
     isFacultyStaff ? list.filter((r) => Number(r.role_id) !== ADMIN_ROLE_ID) : list;
@@ -242,7 +243,7 @@ const Permissions = () => {
           <FaUserPlus className="mr-2" />
           เพิ่มผู้ใช้
         </button>
-        {isAdmin && (
+        {canImportTeachers && (
           <button
             className="flex items-center bg-green-500 text-white px-4 py-2 rounded-full hover:bg-green-600"
             onClick={() => setIsImportOpen(true)}
