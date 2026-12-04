@@ -1,10 +1,17 @@
 // คำนวณข้อมูลกราฟหน้า Dashboard จากรายการครุภัณฑ์ (assets) ที่ได้จาก /api/getData
 // แต่ละแถว: { department_id, department_name, budget_type, fiscal_year, status, budget_limit }
 
+// ชุดสีสำหรับแยกกลุ่ม (ภาควิชา, แหล่งเงิน) 8 สี เรียงลำดับคงที่
+// ผ่านการตรวจความต่างของสีสำหรับผู้มีภาวะตาบอดสี (adjacent CVD ΔE >= 9) และไม่มีโทนดำ/เทา
 const PALETTE = [
-  "#2c3e50", "#e67e22", "#27ae60", "#3498db", "#9b59b6",
-  "#e74c3c", "#16a085", "#f1c40f", "#8e44ad", "#d35400",
-  "#1abc9c", "#7f8c8d", "#c0392b", "#2980b9", "#f39c12",
+  "#2a78d6", // น้ำเงิน
+  "#eb6834", // ส้ม
+  "#1baf7a", // เขียวน้ำทะเล
+  "#eda100", // เหลือง
+  "#e87ba4", // ชมพู
+  "#008300", // เขียว
+  "#6250d6", // ม่วง
+  "#e34948", // แดง
 ];
 
 // สีคงที่ตามลำดับของรายการเต็ม เพื่อให้สีไม่เปลี่ยนเมื่อกรองข้อมูล
@@ -73,9 +80,10 @@ const sumByYear = (assets, groupKey, fullList) => {
           .filter((a) => a[groupKey] === group && String(a.fiscal_year) === year)
           .reduce((sum, a) => sum + (Number(a.budget_limit) || 0), 0)
       ),
-      backgroundColor: color + "B3",
-      borderColor: color,
-      borderWidth: 1,
+      backgroundColor: color,          // สีทึบ (เดิมโปร่ง 70% ทำให้สีหม่น)
+      borderColor: "#ffffff",          // เส้นขาว 2px คั่นระหว่างแท่ง
+      borderRadius: 4,                 // มุมมนด้านบนของแท่ง
+      borderWidth: 2,
     };
   });
 
@@ -102,7 +110,7 @@ const countBy = (assets, key, fullList, colorOf = colorFor) => {
         data: labels.map((l) => counts[l]),
         backgroundColor: colors,
         borderColor: "#ffffff",
-        borderWidth: 1,
+        borderWidth: 2,
       },
     ],
   };
