@@ -6,12 +6,12 @@ import {
   CONDITION_LABEL,
   CONDITION_OPTIONS,
   BUDGET_TYPE_OPTIONS,
-  isDepartmentStaff,
+  isDepartmentScoped,
 } from "../constants/options";
 
 const SearchForm = ({ onFilter }) => {
   // เจ้าหน้าที่ภาควิชา: ล็อกภาควิชาเป็นของตนเอง
-  const lockedDepartmentId = isDepartmentStaff() ? localStorage.getItem("departmentId") || "" : "";
+  const lockedDepartmentId = isDepartmentScoped() ? localStorage.getItem("departmentId") || "" : "";
 
   const [filters, setFilters] = useState({
     keyword: "", // ค้นหาจากรหัสหรือชื่อทรัพย์สิน

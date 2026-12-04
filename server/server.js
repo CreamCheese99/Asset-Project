@@ -1393,6 +1393,91 @@ app.post("/api/users", async (req, res) => {
 
 
 
+// นำเข้าข้อมูลอาจารย์หลายรายการ (แอดมินเท่านั้น — ตรวจใน POLICIES)
+// body: { users: [{ user_name, user_email, department }] } โดย department เป็นรหัสหรือชื่อภาควิชา/หน่วยงาน
+// บทบาทถูกกำหนดเป็น "อาจารย์" เสมอ ไม่ว่าข้อมูลที่ส่งมาจะระบุอะไร
+const IMPORT_MAX_ROWS = 500;
+
+app.post("/api/users/import", async (req, res) => {
+  const rows = Array.isArray(req.body.users) ? req.body.users : null;
+  if (!rows || rows.length === 0) return res.status(400).json({ error: "ไม่พบข้อมูลที่จะนำเข้า" });
+  if (rows.length > IMPORT_MAX_ROWS) {
+    return res.status(400).json({ error: `นำเข้าได้ครั้งละไม่เกิน ${IMPORT_MAX_ROWS} รายการ` });
+  }
+
+  const client = await pool.connect();
+  try {
+    const [deptResult, existing] = await Promise.all([
+      client.query('SELECT department_id, department_name FROM department'),
+      client.query('SELECT LOWER(TRIM(user_email)) AS email FROM users'),
+    ]);
+    const deptById = new Map(deptResult.rows.map((d) => [String(d.department_id), d.department_id]));
+    const deptByName = new Map(deptResult.rows.map((d) => [String(d.department_name).trim().toLowerCase(), d.department_id]));
+    const takenEmails = new Set(existing.rows.map((r) => r.email));
+
+    const valid = [];
+    const skipped = [];
+    rows.forEach((row, i) => {
+      const rowNo = Number.isInteger(row?.row) ? row.row : i + 1;
+      const user_name = String(row?.user_name ?? '').trim();
+      const user_email = String(row?.user_email ?? '').trim().toLowerCase();
+      const deptKey = String(row?.department ?? '').trim();
+      const department_id = deptById.get(deptKey) ?? deptByName.get(deptKey.toLowerCase());
+
+      let reason = null;
+      if (!user_name) reason = 'ไม่มีชื่อผู้ใช้งาน';
+      else if (!EMAIL_RE.test(user_email)) reason = 'รูปแบบอีเมลไม่ถูกต้อง';
+      else if (!deptKey) reason = 'ไม่ได้ระบุภาควิชา/หน่วยงาน';
+      else if (department_id == null) reason = `ไม่พบภาควิชา/หน่วยงาน "${deptKey}"`;
+      else if (takenEmails.has(user_email)) reason = 'อีเมลนี้มีอยู่ในระบบแล้ว หรือซ้ำในไฟล์';
+
+      if (reason) {
+        skipped.push({ row: rowNo, user_name, user_email, reason });
+      } else {
+        takenEmails.add(user_email);
+        valid.push({ user_name, user_email, department_id });
+      }
+    });
+
+    const created = [];
+    if (valid.length > 0) {
+      await client.query('BEGIN');
+      for (const u of valid) {
+        const r = await client.query(
+          `INSERT INTO users (user_name, user_email, department_id, role_id)
+           VALUES ($1, $2, $3, $4) RETURNING user_id`,
+          [u.user_name, u.user_email, u.department_id, ROLES.TEACHER]
+        );
+        await client.query('INSERT INTO userrole (user_id, role_id) VALUES ($1, $2)', [r.rows[0].user_id, ROLES.TEACHER]);
+        created.push(r.rows[0].user_id);
+      }
+      await client.query('COMMIT');
+    }
+
+    const users = created.length
+      ? (await client.query(`
+          SELECT u.user_id, u.user_name, u.user_email, u.department_id, d.department_name, u.role_id, r.role_name
+          FROM users u
+          LEFT JOIN department d ON u.department_id = d.department_id
+          LEFT JOIN role r ON u.role_id = r.role_id
+          WHERE u.user_id = ANY($1::int[])
+          ORDER BY u.user_id
+        `, [created])).rows
+      : [];
+
+    res.status(201).json({ created: users, skipped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error("Error importing users:", err);
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'มีอีเมลซ้ำกับข้อมูลในระบบ กรุณาลองใหม่อีกครั้ง' });
+    }
+    res.status(500).json({ error: "ไม่สามารถนำเข้าข้อมูลอาจารย์ได้" });
+  } finally {
+    client.release();
+  }
+});
+
 app.get("/api/users", async (req, res) => {
   try {
     const result = await pool.query(`

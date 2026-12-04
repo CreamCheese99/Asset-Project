@@ -53,6 +53,7 @@ export const withCurrent = (options, current) =>
 // 1 ผู้บริหาร, 2 แอดมิน, 3 เจ้าหน้าที่ประจำคณะ, 4 เจ้าหน้าที่ภาควิชา, 5 อาจารย์
 export const ROLE_FACULTY_STAFF = "3";
 export const ROLE_DEPARTMENT_STAFF = "4";
+export const ROLE_TEACHER = "5";
 
 // ผู้ที่เพิ่ม/แก้ไขข้อมูลครุภัณฑ์ได้: เจ้าหน้าที่ประจำคณะ (ทุกภาควิชา) และเจ้าหน้าที่ภาควิชา (เฉพาะภาควิชาตนเอง)
 export const ASSET_EDITOR_ROLES = [ROLE_FACULTY_STAFF, ROLE_DEPARTMENT_STAFF];
@@ -68,3 +69,8 @@ export const getUserContext = () => ({
 // เจ้าหน้าที่ภาควิชา: เห็น/กรอกข้อมูลได้เฉพาะภาควิชาของตนเอง
 export const isDepartmentStaff = () =>
   localStorage.getItem("roleId") === ROLE_DEPARTMENT_STAFF;
+
+// เจ้าหน้าที่ภาควิชาและอาจารย์: เห็นข้อมูลได้เฉพาะภาควิชาของตนเอง (อาจารย์ดูได้อย่างเดียว)
+export const DEPARTMENT_SCOPED_ROLES = [ROLE_DEPARTMENT_STAFF, ROLE_TEACHER];
+export const isDepartmentScoped = () =>
+  DEPARTMENT_SCOPED_ROLES.includes(localStorage.getItem("roleId"));

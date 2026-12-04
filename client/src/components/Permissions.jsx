@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { FaUserPlus, FaEdit, FaSave, FaTrash ,FaTimes} from "react-icons/fa";
+import { FaUserPlus, FaEdit, FaSave, FaTrash ,FaTimes, FaFileImport} from "react-icons/fa";
 import API from "../API";
+import TeacherImport from "./TeacherImport";
 
 const ADMIN_ROLE_ID = 2;
 
@@ -20,6 +21,7 @@ const inputCls = "w-full border p-1.5 rounded-lg text-sm";
 const Permissions = () => {
   const myRoleId = localStorage.getItem("roleId");
   const isFacultyStaff = myRoleId === "3";
+  const isAdmin = myRoleId === String(ADMIN_ROLE_ID); // นำเข้าข้อมูลอาจารย์ได้เฉพาะแอดมิน (server ตรวจซ้ำ)
   // เจ้าหน้าที่ประจำคณะกำหนดบทบาทแอดมินไม่ได้ (server ตรวจซ้ำอีกชั้น)
   const assignableRoles = (list) =>
     isFacultyStaff ? list.filter((r) => Number(r.role_id) !== ADMIN_ROLE_ID) : list;
@@ -30,6 +32,7 @@ const Permissions = () => {
   const [savingEdit, setSavingEdit] = useState(false);
   const myUserId = currentUserId();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
 
   const [newUser, setNewUser] = useState({
     user_name: "",
@@ -231,13 +234,24 @@ const Permissions = () => {
   return (
     <div className="container mx-auto p-4 bg-white rounded-lg shadow-md rounded-xl">
       <h2 className="text-2xl font-bold mb-4 text-gray-700">จัดการสิทธิ์ผู้ใช้งาน</h2>
-      <button
-        className="flex items-center bg-blue-400 text-white px-4 py-2 rounded-full mb-4 hover:bg-blue-500"
-        onClick={() => setIsModalOpen(true)}
-      >
-        <FaUserPlus className="mr-2" />
-        เพิ่มผู้ใช้
-      </button>
+      <div className="flex flex-wrap gap-2 mb-4">
+        <button
+          className="flex items-center bg-blue-400 text-white px-4 py-2 rounded-full hover:bg-blue-500"
+          onClick={() => setIsModalOpen(true)}
+        >
+          <FaUserPlus className="mr-2" />
+          เพิ่มผู้ใช้
+        </button>
+        {isAdmin && (
+          <button
+            className="flex items-center bg-green-500 text-white px-4 py-2 rounded-full hover:bg-green-600"
+            onClick={() => setIsImportOpen(true)}
+          >
+            <FaFileImport className="mr-2" />
+            นำเข้าข้อมูลอาจารย์
+          </button>
+        )}
+      </div>
 
       {isLoading ? (
         <div>กำลังโหลด...</div>
@@ -361,6 +375,15 @@ const Permissions = () => {
             ))}
           </tbody>
         </table>
+      )}
+
+      {isImportOpen && (
+        <TeacherImport
+          department={department}
+          users={users}
+          onImported={(created) => setUsers((prev) => [...prev, ...created])}
+          onClose={() => setIsImportOpen(false)}
+        />
       )}
 
       {isModalOpen && (

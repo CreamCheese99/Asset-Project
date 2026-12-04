@@ -20,7 +20,7 @@ import {
   BUDGET_TYPE_OPTIONS,
   COUNTING_UNIT_OPTIONS,
   withCurrent,
-  isDepartmentStaff,
+  isDepartmentScoped,
   canEditAssets,
 } from "../constants/options";
 import {
@@ -63,7 +63,7 @@ const EditInfo = () => {
   const navigate = useNavigate();
   const roleId = localStorage.getItem("roleId");
   const userDepartmentId = localStorage.getItem("departmentId");
-  const staff = isDepartmentStaff();
+  const staff = isDepartmentScoped();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
