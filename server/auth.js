@@ -88,7 +88,6 @@ const POLICIES = [
   [WRITE, /^\/subasset/, ASSET_EDITORS],
   [WRITE, /^\/department/, MASTER_DATA_EDITORS],
   [WRITE, /^\/asset_type/, MASTER_DATA_EDITORS],
-  [WRITE, /^\/users\/import$/, [ROLES.ADMIN]], // นำเข้าข้อมูลอาจารย์: เฉพาะแอดมิน (ต้องอยู่ก่อนกฎ /users)
   [['GET', ...WRITE], /^\/users/, USER_MANAGERS],
 ];
 

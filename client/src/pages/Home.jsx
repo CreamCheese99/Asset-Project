@@ -312,7 +312,7 @@ const styles = {
     cursor: "pointer",
   },
   container: {
-    padding: "30px",
+    padding: "0 30px 30px", // ไม่เว้นด้านบนเพิ่ม (Layout เว้นให้แล้ว)
     maxWidth: "1280px",
     margin: "0 auto",
     fontFamily: "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif",
