@@ -34,6 +34,8 @@ Developed for internal use by the Faculty of Industrial Education and Technology
 
 ## การรันด้วย Docker Compose
 
+> ติดตั้งบน VPS (Ubuntu 24.04 LTS) ดูขั้นตอนครบที่ [deploy/README.md](deploy/README.md)
+
 ระบบประกอบด้วย 4 container
 
 | service | หน้าที่ |
