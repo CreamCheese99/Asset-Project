@@ -15,7 +15,7 @@ import {
   DEPARTMENT_LABEL,
   CONDITION_LABEL,
   CONDITION_OPTIONS,
-  USAGE_OPTIONS,
+  CONDITION_COLUMN,
   BUDGET_TYPE_OPTIONS,
   COUNTING_UNIT_OPTIONS,
   withCurrent,
@@ -411,7 +411,6 @@ const EditInfo = () => {
             {textField("ชื่อสินทรัพย์", "main_asset_name")}
             {selectField("ประเภทสินทรัพย์", "asset_type", assetTypeNames)}
             {textField("สถานที่ใช้งาน", "location_use")}
-            {selectField("การใช้งาน", "usage", USAGE_OPTIONS)}
             {textField("สถานที่ส่งมอบ", "location_deliver")}
             {textField("ผู้รับผิดชอบ", "responsible_person")}
             {textField("จำนวน", "quantity", {
@@ -580,14 +579,14 @@ const EditInfo = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-gray-700 text-sm mb-2">การใช้งาน</label>
+                    <label className="block text-gray-700 text-sm mb-2">{CONDITION_LABEL}</label>
                     <select
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
                       value={subForm.status}
                       onChange={(e) => setSub("status", e.target.value)}
                     >
                       <option value="">-- กรุณาเลือก --</option>
-                      {withCurrent(USAGE_OPTIONS, subForm.status).map((opt) => (
+                      {withCurrent(CONDITION_OPTIONS, subForm.status).map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
                       ))}
                     </select>
@@ -634,7 +633,7 @@ const EditInfo = () => {
                 <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
                 <th className="border px-4 py-2">จำนวน</th>
                 <th className="border px-4 py-2">หน่วยนับ</th>
-                <th className="border px-4 py-2">การใช้งาน</th>
+                <th className="border px-4 py-2" title={CONDITION_LABEL}>{CONDITION_COLUMN}</th>
                 <th className="border px-4 py-2">หมายเหตุ</th>
                 {canEditMain && <th className="border px-4 py-2">จัดการ</th>}
               </tr>

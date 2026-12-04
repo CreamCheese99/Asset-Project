@@ -228,7 +228,7 @@ if (!Array.isArray(curriculumArray) || curriculumArray.length === 0) {
         asset_type,
         location_use,
         location_deliver,
-        usage,
+        status || usage || '', // ช่องการใช้งานถูกเอาออก: usage = สภาพการใช้งานครุภัณฑ์
         responsible_person,
         department_id,
         images[0] || null,
@@ -709,7 +709,7 @@ app.put('/api/mainasset/:id', async (req, res) => {
       asset_type,
       location_use,
       location_deliver,
-      usage,
+      status || usage || '', // ช่องการใช้งานถูกเอาออก: usage = สภาพการใช้งานครุภัณฑ์
       responsible_person,
       department_id,
       image1 || null,

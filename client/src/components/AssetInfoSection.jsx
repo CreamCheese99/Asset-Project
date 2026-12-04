@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import API from "../API";
 import '../css/AssetInfoSection.css'
 import { FaEdit, FaTrash } from "react-icons/fa";
-import { USAGE_OPTIONS, COUNTING_UNIT_OPTIONS, withCurrent } from "../constants/options";
+import { CONDITION_OPTIONS, CONDITION_LABEL, CONDITION_COLUMN, COUNTING_UNIT_OPTIONS, withCurrent } from "../constants/options";
 import { formatMoney, parseDecimalInput, formatDecimalInput, uploadsUrl } from "../utils/format";
 import {
   SubAssetImageFields,
@@ -207,10 +207,10 @@ const AssetInfoSection = ({ value, onChange }) => {
                 </select>
               </div>
               <div>
-                <label className="subasset-label">การใช้งาน</label>
+                <label className="subasset-label">{CONDITION_LABEL}</label>
                 <select className="subasset-select" value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
                   <option value="">-- กรุณาเลือก --</option>
-                  {withCurrent(USAGE_OPTIONS, newStatus).map((opt) => (
+                  {withCurrent(CONDITION_OPTIONS, newStatus).map((opt) => (
                     <option key={opt} value={opt}>{opt}</option>
                   ))}
                 </select>
@@ -240,7 +240,7 @@ const AssetInfoSection = ({ value, onChange }) => {
             <th className="border px-4 py-2">ราคาต่อหน่วย</th>
             <th className="border px-4 py-2">จำนวน</th>
             <th className="border px-4 py-2">หน่วยนับ</th>
-            <th className="border px-4 py-2">การใช้งาน</th>
+            <th className="border px-4 py-2" title={CONDITION_LABEL}>{CONDITION_COLUMN}</th>
             <th className="border px-4 py-2">หมายเหตุ</th>
             <th className="border px-4 py-2">จัดการ</th>
           </tr>

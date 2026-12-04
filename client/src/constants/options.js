@@ -13,15 +13,12 @@ export const CONDITION_OPTIONS = [
   "จำหน่าย",
 ];
 
-// การใช้งาน (mainasset.usage และ subasset.status)
-export const USAGE_OPTIONS = [
-  "ใช้งาน",
-  "ส่งซ่อม",
-  "ชำรุด",
-  "บริจาค/โอน",
-  "รับโอน",
-  "จำหน่าย",
-];
+// สภาพการใช้งานของพัสดุย่อย (subasset.status) ใช้ชุดเดียวกับพัสดุหลัก
+// (ช่อง "การใช้งาน" ของพัสดุหลักถูกเอาออกแล้ว: mainasset.usage = status เสมอ)
+export const USAGE_OPTIONS = CONDITION_OPTIONS;
+
+// หัวคอลัมน์แบบย่อของสภาพการใช้งานครุภัณฑ์ในตาราง/PDF
+export const CONDITION_COLUMN = "สภาพฯ";
 
 // ประเภทเงิน / แหล่งเงิน (mainasset.budget_type)
 export const BUDGET_TYPE_OPTIONS = [

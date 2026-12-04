@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import API from "../API";
 import "../css/AssetDetails.css"; // นำเข้าไฟล์ CSS
-import { USAGE_OPTIONS, withCurrent } from "../constants/options";
 
 const AssetDetails = ({ value, onChange }) => {
   const [images, setImages] = useState([null, null, null, null, null]);
@@ -96,19 +95,7 @@ const AssetDetails = ({ value, onChange }) => {
           />
         </div>
 
-        <div>
-          <label className="input-label">การใช้งาน</label>
-          <select
-            className="select-field"
-            value={value.usage || ""}
-            onChange={(e) => onChange("usage", e.target.value)}
-          >
-            <option value="">-- กรุณาเลือก --</option>
-            {withCurrent(USAGE_OPTIONS, value.usage).map((opt) => (
-              <option key={opt} value={opt}>{opt}</option>
-            ))}
-          </select>
-        </div>
+        {/* ช่อง "การใช้งาน" เอาออกแล้ว: ใช้ "สภาพการใช้งานครุภัณฑ์" ด้านบนช่องเดียว */}
 
         <div>
           <label className="input-label">สถานที่ส่งมอบ</label>

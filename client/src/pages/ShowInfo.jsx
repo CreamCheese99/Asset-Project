@@ -179,16 +179,6 @@ const ShowInfo = () => {
             </div>
 
             <div>
-              <label className="label">การใช้งาน</label>
-              <input
-                type="text"
-                className="input-field-show"
-                value={data.mainAsset?.usage || ''}
-                readOnly
-              />
-            </div>
-
-            <div>
               <label className="label">สถานที่ส่งมอบ</label>
               <input
                 type="text"
@@ -296,7 +286,7 @@ const ShowInfo = () => {
                 <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
                 <th className="border px-4 py-2">จำนวน</th>
                 <th className="border px-4 py-2">หน่วยนับ</th>
-                <th className="border px-4 py-2">การใช้งาน</th>
+                <th className="border px-4 py-2" title="สภาพการใช้งานครุภัณฑ์">สภาพฯ</th>
                 <th className="border px-4 py-2">หมายเหตุ</th>
               </tr>
             </thead>
