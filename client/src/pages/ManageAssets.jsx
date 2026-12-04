@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import Breadcrumb2 from "../components/Breadcrumb2";
 import SearchForm from "../components/SearchForm";
-import ActionButtons from "../components/ActionButtons";
 import DataTable from "../components/DataTable";
 import API from "../API";
 import ActionButtons4 from "../components/ActionButtons4";
@@ -97,7 +96,6 @@ const ManageAssets = () => {
       <Breadcrumb2 />
       <div className="container mx-auto p-4">
         <SearchForm onFilter={handleFilterChange} /> {/* ส่งฟังก์ชันกรองไปยัง SearchForm */}
-        <ActionButtons data={data} roleId={roleId} />
         <DataTable data={filteredData} handleDelete={handleDelete} /> {/* ใช้ข้อมูลที่กรองแล้ว */}
         <ActionButtons4 />
       </div>

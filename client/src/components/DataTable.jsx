@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { FaEye, FaEdit, FaTrash, FaFilePdf, FaSortUp, FaSortDown } from "react-icons/fa";
+import { FaEye, FaEdit, FaTrash, FaFilePdf, FaSortUp, FaSortDown, FaPlus } from "react-icons/fa";
 import API from "../API";
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -321,7 +321,16 @@ const exportPDFAllRow = () => {
   return (
     <div className="bg-white mt-4 p-4 rounded-md shadow-md overflow-x-auto">
       <h1 className="text-lg font-bold mb-4">รายการพัสดุ</h1>
-      <div className="flex justify-between items-center mb-4 space-x-2">
+      <div className="flex items-center mb-4 gap-2">
+          {canEditAssets(roleId) && (
+            <Link
+              to="/add-asset"
+              className="bg-green-500 text-white px-4 py-2 rounded-md flex items-center space-x-2 hover:bg-green-400"
+            >
+              <FaPlus />
+              <span>เพิ่มครุภัณฑ์หลัก</span>
+            </Link>
+          )}
           <button
             onClick={exportPDFAllRow}
             className="bg-green-500 text-white px-4 py-2 rounded-md flex items-center space-x-2"
