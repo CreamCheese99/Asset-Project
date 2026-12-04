@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import API from "../API";
 import '../css/AssetInfoSection.css'
+import { useImageLightbox } from "./ImageLightbox";
 import { FaEdit, FaTrash } from "react-icons/fa";
 import { CONDITION_OPTIONS, CONDITION_LABEL, CONDITION_COLUMN, COUNTING_UNIT_OPTIONS, withCurrent } from "../constants/options";
-import { formatMoney, parseDecimalInput, formatDecimalInput, uploadsUrl } from "../utils/format";
+import { formatMoney, parseDecimalInput, formatDecimalInput } from "../utils/format";
 import {
   SubAssetImageFields,
   SubAssetThumbs,
@@ -13,6 +14,7 @@ import {
 } from "./SubAssetImages";
 
 const AssetInfoSection = ({ value, onChange }) => {
+  const [openLightbox, lightbox] = useImageLightbox();
   const [isPopupOpen, setIsPopupOpen] = useState(false);
   const [newSubCode, setNewSubCode] = useState("");
   const [newSubasset, setNewSubasset] = useState("");
@@ -251,7 +253,7 @@ const AssetInfoSection = ({ value, onChange }) => {
               <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
               <td className="border px-4 py-2">{item.sub_asset_name}</td>
               <td className="border px-2 py-2">
-                <SubAssetThumbs item={item} onOpen={(f) => window.open(uploadsUrl(f), "_blank", "noopener")} />
+                <SubAssetThumbs item={item} onOpen={openLightbox} />
               </td>
               <td className="border px-4 py-2">{item.type_sub_asset}</td>
               <td className="border px-4 py-2">{item.details}</td>
@@ -268,6 +270,7 @@ const AssetInfoSection = ({ value, onChange }) => {
           ))}
         </tbody>
       </table>
+      {lightbox}
     </div>
   );
 };

@@ -3,6 +3,7 @@ import API from "../API";
 import { useParams, useNavigate } from "react-router-dom";
 import Breadcrumb7 from "../components/Breadcrumb7";
 import ActionButtons3 from "../components/ActionButtons3";
+import { useImageLightbox } from "../components/ImageLightbox";
 import { FaEdit, FaTrash } from "react-icons/fa";
 import {
   SubAssetImageFields,
@@ -83,7 +84,7 @@ const EditInfo = () => {
   const [savingSub, setSavingSub] = useState(false);
 
   // รูปภาพขยาย
-  const [selectedImage, setSelectedImage] = useState(null);
+  const [openLightbox, lightbox] = useImageLightbox();
 
   useEffect(() => {
     if (!id) {
@@ -304,6 +305,8 @@ const EditInfo = () => {
   );
 
   const images = [1, 2, 3, 4, 5].map((n) => mainAsset[`image${n}`]);
+  const imageUrls = images.filter(Boolean).map(uploadsUrl);
+  const openMainImage = (img) => openLightbox(imageUrls, imageUrls.indexOf(uploadsUrl(img)));
 
   const textField = (label, name, props = {}) => (
     <div>
@@ -430,8 +433,9 @@ const EditInfo = () => {
                     <img
                       src={uploadsUrl(img)}
                       alt={`รูปภาพ ${index + 1}`}
-                      className="w-full h-40 object-cover rounded cursor-pointer"
-                      onClick={() => setSelectedImage(img)}
+                      title="คลิกเพื่อดูรูปขนาดใหญ่"
+                      className="w-full h-40 object-cover rounded cursor-zoom-in"
+                      onClick={() => openMainImage(img)}
                     />
                   ) : (
                     <p className="text-sm text-gray-500 text-center">ไม่มีรูปภาพ</p>
@@ -448,19 +452,7 @@ const EditInfo = () => {
               ))}
             </div>
 
-            {selectedImage && (
-              <div
-                className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50"
-                onClick={() => setSelectedImage(null)}
-              >
-                <div className="relative max-w-4xl w-full px-4" onClick={(e) => e.stopPropagation()}>
-                  <button className="absolute top-2 right-2 text-white text-2xl" onClick={() => setSelectedImage(null)}>
-                    &times;
-                  </button>
-                  <img src={uploadsUrl(selectedImage)} alt="ขยายรูป" className="w-full max-h-[90vh] object-contain rounded" />
-                </div>
-              </div>
-            )}
+            {lightbox}
           </div>
         </div>
 
@@ -644,7 +636,7 @@ const EditInfo = () => {
                   <tr key={item.sub_asset_id} className="text-center">
                     <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
                     <td className="border px-4 py-2">{item.sub_asset_name}</td>
-                    <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={setSelectedImage} /></td>
+                    <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={openLightbox} /></td>
                     <td className="border px-4 py-2">{item.type_sub_asset}</td>
                     <td className="border px-4 py-2">{item.details}</td>
                     <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>

@@ -1,11 +1,17 @@
 import React, { useState, useEffect } from "react";
 import API from "../API";
 import "../css/AssetDetails.css"; // นำเข้าไฟล์ CSS
+import { useImageLightbox } from "./ImageLightbox";
 
 const AssetDetails = ({ value, onChange }) => {
   const [images, setImages] = useState([null, null, null, null, null]);
   const [previewImages, setPreviewImages] = useState([null, null, null, null, null]);
   const [assetType, setAssetType] = useState([]);
+  const [openLightbox, lightbox] = useImageLightbox();
+  const openPreview = (index) => {
+    const shown = previewImages.filter(Boolean);
+    openLightbox(shown, shown.indexOf(previewImages[index]));
+  };
 
   const handleImageChange = (e, index) => {
     const file = e.target.files[0];
@@ -145,12 +151,19 @@ const AssetDetails = ({ value, onChange }) => {
             />
             {previewImages[index] && (
               <div className="mt-4">
-                <img src={previewImages[index]} alt={`Asset ${index + 1}`} className="preview-img" />
+                <img
+                  src={previewImages[index]}
+                  alt={`Asset ${index + 1}`}
+                  title="คลิกเพื่อดูรูปขนาดใหญ่"
+                  className="preview-img cursor-zoom-in"
+                  onClick={() => openPreview(index)}
+                />
               </div>
             )}
           </div>
         ))}
       </div>
+      {lightbox}
     </div>
   );
 };
