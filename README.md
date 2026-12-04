@@ -34,8 +34,6 @@ Developed for internal use by the Faculty of Industrial Education and Technology
 
 ## การรันด้วย Docker Compose
 
-> ติดตั้งบน VPS (Ubuntu 24.04 LTS) ดูขั้นตอนครบที่ [deploy/README.md](deploy/README.md)
-
 ระบบประกอบด้วย 4 container
 
 | service | หน้าที่ |
@@ -45,42 +43,108 @@ Developed for internal use by the Faculty of Industrial Education and Technology
 | `server` | Node.js/Express (port 3000 ภายใน) |
 | `db` | PostgreSQL 16 (ข้อมูลเก็บใน volume `pgdata`) |
 
-### เตรียมไฟล์
+ข้อมูล (ฐานข้อมูลและรูปภาพ) อยู่ในโฟลเดอร์ `data/` และรหัสผ่านอยู่ใน `.env` — ทั้งสองอย่าง **ไม่อยู่ใน git**
+ต้องคัดลอกไปเครื่องปลายทางเอง (ขั้นตอนที่ 1–2 ด้านล่าง)
+
+ครั้งแรกที่ฐานข้อมูลยังว่าง container `db` จะ restore ไฟล์ `.dump` ล่าสุดใน `data/db-backup/`
+แล้วรันไฟล์ทั้งหมดใน `server/migrations/` ให้อัตโนมัติ (รันซ้ำกับฐานข้อมูลที่ปรับปรุงแล้วได้ ไม่เกิดผลซ้ำ)
+
+## ติดตั้งบน VPS (Ubuntu 24.04 LTS) เริ่มจากโฟลเดอร์ว่าง
+
+### 1. สำรองข้อมูลจากเครื่องเดิม (เครื่องที่รันระบบอยู่ เช่น เครื่อง local)
+
+รันในโฟลเดอร์โปรเจกต์ของเครื่องเดิม ขณะที่ระบบ Docker กำลังทำงาน (`docker compose ps` ต้องเห็น `db` เป็น Up)
 
 ```bash
-cp .env.example .env              # ตั้ง DB_PASSWORD, APP_MODE และ JWT_SECRET (openssl rand -hex 32)
-mkdir -p data/db-backup data/uploads
-cp /path/to/db_backup.dump data/db-backup/    # ไฟล์จาก pg_dump -Fc
-cp -r /path/to/uploads/. data/uploads/         # รูปภาพเดิม
+mkdir -p data/deploy
+docker compose exec -T db pg_dump -U postgres -Fc assets > data/deploy/assets_$(date +%F).dump
+bash deploy/make-data-bundle.sh data/deploy/assets_$(date +%F).dump
 ```
 
-โฟลเดอร์ `data/` และไฟล์ `.env` ไม่ถูก commit
+ได้ไฟล์ `data/deploy/asset-data-bundle.tar.gz` (ฐานข้อมูล + รูปภาพทั้งหมดใน `data/uploads/`)
 
-ครั้งแรกที่ volume ฐานข้อมูลยังว่าง container `db` จะ restore ไฟล์ `.dump` ล่าสุดใน `data/db-backup/` แล้วรันไฟล์ทั้งหมดใน `server/migrations/` ให้อัตโนมัติ
+> ถ้าเครื่องเดิมยังไม่ได้รันด้วย Docker แต่มีไฟล์ backup อยู่แล้ว (เช่น `db_backup.dump` จาก `pg_dump -Fc`)
+> ให้วางไว้ที่ `data/db-backup/` และรูปภาพไว้ที่ `data/uploads/` แล้วรัน `bash deploy/make-data-bundle.sh data/db-backup/db_backup.dump`
 
-### ทดสอบบนเครื่อง (HTTP)
-
-ตั้ง `APP_MODE=local` ใน `.env` (ไม่ต่อ LDAP ล็อกอินด้วยอีเมลที่มีในตาราง users)
+### 2. ส่งไฟล์ข้อมูลไป VPS
 
 ```bash
+scp data/deploy/asset-data-bundle.tar.gz <user>@<ip-vps>:~/
+```
+
+ไฟล์นี้มีข้อมูลส่วนบุคคล (อีเมลผู้ใช้) ส่งผ่าน `scp` เท่านั้น และลบทิ้งเมื่อติดตั้งเสร็จ
+
+### 3. ดาวน์โหลดโปรเจกต์บน VPS
+
+SSH เข้า VPS แล้วรันในโฟลเดอร์ home (โฟลเดอร์ว่างก็ได้)
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/surachai-p/Asset-Project.git
+cd Asset-Project
+ls -la
+```
+
+ต้องเห็น `.env.example`, `docker-compose.yml`, `deploy/`, `client/`, `server/`
+(ไฟล์ที่ขึ้นต้นด้วยจุดจะไม่แสดงถ้าใช้ `ls` เฉย ๆ)
+
+### 4. ติดตั้งและเปิดระบบ
+
+สคริปต์ติดตั้ง Docker, เปิด firewall, สร้าง `.env` พร้อมรหัสผ่านสุ่ม, แตกไฟล์ข้อมูล และเปิดระบบให้ครบ
+**ไม่ต้อง** `cp .env.example .env` เอง
+
+```bash
+sudo bash deploy/install-ubuntu.sh --bundle ~/asset-data-bundle.tar.gz --http-only
+```
+
+เปิด `http://<ip-vps>` เพื่อตรวจว่าใช้งานได้ แล้วค่อยเปิด HTTPS (รันซ้ำได้ ไม่เขียนทับข้อมูล)
+
+```bash
+sudo bash deploy/install-ubuntu.sh --letsencrypt <โดเมน> --email <อีเมลผู้ดูแล>
+```
+
+หรือถ้ามีใบรับรองเดิม วาง `server.crt` และ `server.key` ไว้ที่ `nginx/certs/` แล้วรัน `sudo bash deploy/install-ubuntu.sh`
+
+ตรวจผล
+
+```bash
+sudo docker compose ps
+sudo docker compose logs db | grep '>>'
+```
+
+`db`, `server`, `frontend`, `nginx` ต้องเป็น `Up` และ log ต้องมี `>> restore /backup/assets_....dump`
+
+> **LDAP:** โหมด production ล็อกอินผ่าน LDAP ของสถาบันที่ `10.252.92.100:389` (IP ภายใน)
+> VPS ต้องเข้าถึงได้ ตรวจด้วย `nc -zv 10.252.92.100 389` ไม่เช่นนั้นจะล็อกอินไม่ได้
+
+รายละเอียดเพิ่มเติม (สำรองข้อมูลอัตโนมัติ, อัปเดตเวอร์ชัน, กู้คืน) ดูที่ [deploy/README.md](deploy/README.md)
+
+## รันทดสอบบนเครื่องตัวเอง (macOS / Linux, HTTP)
+
+```bash
+git clone https://github.com/surachai-p/Asset-Project.git
+cd Asset-Project
+cp .env.example .env
+```
+
+แก้ `.env`:
+
+- `APP_MODE=local` (ไม่ต่อ LDAP ล็อกอินด้วยอีเมลที่มีในตาราง users)
+- ใส่ `#` หน้าบรรทัด `COMPOSE_FILE=...` (ใช้ HTTP ไม่ต้องมีใบรับรอง)
+- `DB_PASSWORD=` และ `JWT_SECRET=` ใส่ค่าสุ่ม เช่นจาก `openssl rand -hex 32`
+
+วางไฟล์ข้อมูล แล้วเปิดระบบ
+
+```bash
+mkdir -p data/db-backup data/uploads
+cp /path/to/backup.dump data/db-backup/
+cp -r /path/to/uploads/. data/uploads/
 docker compose up -d --build
 ```
 
 เปิด http://localhost:8080 (เปลี่ยน port ได้ที่ `HTTP_PORT`) และต่อฐานข้อมูลจากเครื่องได้ที่ `localhost:5433`
 
-### Production (HTTPS)
-
-1. ตั้ง `APP_MODE=production` ใน `.env`
-2. วาง `server.crt` และ `server.key` ไว้ที่ `nginx/certs/`
-3. หยุด Apache เดิมเพื่อคืน port 80/443: `sudo systemctl disable --now apache2`
-4. บนเครื่อง Linux ให้ container server เขียนรูปได้: `sudo chown -R 1000:1000 data/uploads`
-5. รัน
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
-
-### คำสั่งที่ใช้บ่อย
+## คำสั่งที่ใช้บ่อย
 
 ```bash
 docker compose logs -f server                   # ดู log

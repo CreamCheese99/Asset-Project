@@ -12,17 +12,25 @@
 > VPS ต้องเข้าถึง IP นี้ได้ (อยู่ในเครือข่ายสถาบัน หรือมี VPN) ไม่เช่นนั้นจะล็อกอินไม่ได้
 > ตรวจจาก VPS ด้วย `nc -zv 10.252.92.100 389`
 
-## 1. เตรียมไฟล์ข้อมูล (บนเครื่องที่มีข้อมูล)
+## 1. สำรองข้อมูลจากเครื่องเดิม (เครื่องที่รันระบบอยู่)
+
+รันในโฟลเดอร์โปรเจกต์ของเครื่องเดิม ขณะที่ระบบ Docker ทำงานอยู่ — ได้ข้อมูลล่าสุดรวมทุกการแก้ไข
 
 ```bash
-bash deploy/make-data-bundle.sh
+mkdir -p data/deploy
+docker compose exec -T db pg_dump -U postgres -Fc assets > data/deploy/assets_$(date +%F).dump
+bash deploy/make-data-bundle.sh data/deploy/assets_$(date +%F).dump
 ```
 
 ได้ไฟล์ `data/deploy/asset-data-bundle.tar.gz` ประกอบด้วย
 
-- `db-backup/assets_2026-12-04.dump` — ฐานข้อมูลจาก backup 2026-11-28 ที่รัน migration ทั้ง 5 ไฟล์แล้ว
-  (ป้ายชื่อ, จำนวนครุภัณฑ์, รหัสพัสดุย่อย, อีเมลไม่ซ้ำ, ON DELETE RESTRICT, แก้ sequence, รวมชุดครุภัณฑ์ 19 ชุด)
-- `uploads/` — รูปภาพครุภัณฑ์
+- `db-backup/assets_<วันที่>.dump` — ฐานข้อมูลทั้งหมด
+- `uploads/` — รูปภาพครุภัณฑ์และพัสดุย่อยทั้งหมด
+
+> ไม่มีระบบ Docker บนเครื่องเดิม แต่มีไฟล์ backup (จาก `pg_dump -Fc`) อยู่แล้ว:
+> วางไฟล์ไว้ที่ `data/db-backup/` รูปภาพไว้ที่ `data/uploads/` แล้วรัน
+> `bash deploy/make-data-bundle.sh data/db-backup/<ไฟล์>.dump`
+> (migration ทั้งหมดใน `server/migrations/` จะรันให้อัตโนมัติตอนเปิดระบบครั้งแรก)
 
 ส่งขึ้น VPS:
 
@@ -32,10 +40,17 @@ scp data/deploy/asset-data-bundle.tar.gz <user>@<vps>:~/
 
 ## 2. ติดตั้ง (บน VPS)
 
+เริ่มจากโฟลเดอร์ home ว่าง ๆ ได้ — ต้องดาวน์โหลดทั้งโปรเจกต์ ไม่ใช่แค่ README
+
 ```bash
+sudo apt-get update && sudo apt-get install -y git
 git clone https://github.com/surachai-p/Asset-Project.git
 cd Asset-Project
+ls -la
 ```
+
+ต้องเห็น `.env.example`, `docker-compose.yml`, `deploy/` (ไฟล์ขึ้นต้นด้วยจุดจะแสดงเมื่อใช้ `ls -la`)
+ไม่ต้องสร้าง `.env` เอง สคริปต์สร้างให้พร้อมรหัสผ่านสุ่ม
 
 เลือกแบบใดแบบหนึ่ง
 
