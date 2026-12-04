@@ -98,6 +98,7 @@ migration ใน `server/migrations/` (ฐานข้อมูล production �
 | `2026-12-04c_department_on_delete_restrict.sql` | ห้ามลบภาควิชาที่ยังมีข้อมูลผูกอยู่ |
 | `2026-12-04d_fix_sequences.sql` | แก้ sequence ที่ต่ำกว่ารหัสที่มีอยู่ (เพิ่มภาควิชา/หลักสูตร/ประเภทสินทรัพย์แล้ว error) |
 | `2026-12-04e_merge_asset_sets.sql` | รวมชุดครุภัณฑ์ที่เคยบันทึกพัสดุย่อยเป็นพัสดุหลักแยกแถว ให้เป็นพัสดุหลัก + พัสดุย่อย (ตรวจรายการใน `2026-12-04e_merge_asset_sets.md` ก่อนรัน) |
+| `2026-12-04f_subasset_images.sql` | รูปภาพพัสดุย่อย 2 รูป (`subasset.image1`, `image2`) |
 
 รายละเอียดด้านความปลอดภัยดูที่ [SECURITY.md](SECURITY.md)
 

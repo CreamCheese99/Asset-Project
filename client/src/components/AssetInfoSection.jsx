@@ -3,7 +3,14 @@ import API from "../API";
 import '../css/AssetInfoSection.css'
 import { FaEdit, FaTrash } from "react-icons/fa";
 import { USAGE_OPTIONS, COUNTING_UNIT_OPTIONS, withCurrent } from "../constants/options";
-import { formatMoney, parseDecimalInput, formatDecimalInput } from "../utils/format";
+import { formatMoney, parseDecimalInput, formatDecimalInput, uploadsUrl } from "../utils/format";
+import {
+  SubAssetImageFields,
+  SubAssetThumbs,
+  initialSubImages,
+  saveSubAssetImages,
+  hasImageChanges,
+} from "./SubAssetImages";
 
 const AssetInfoSection = ({ value, onChange }) => {
   const [isPopupOpen, setIsPopupOpen] = useState(false);
@@ -21,6 +28,7 @@ const AssetInfoSection = ({ value, onChange }) => {
   const [statusMessage, setStatusMessage] = useState("");
   const [editMode, setEditMode] = useState(false);
   const [editId, setEditId] = useState(null);
+  const [subImages, setSubImages] = useState(initialSubImages());
 
   const handlePriceChange = (input) => {
     setNewPrice(parseDecimalInput(input, 2)); // เก็บค่าเป็นตัวเลขล้วน ทศนิยมไม่เกิน 2 ตำแหน่ง
@@ -41,6 +49,7 @@ const AssetInfoSection = ({ value, onChange }) => {
       setNewNote(item.note);
       setNewTypeSubAsset(item.type_sub_asset);
     }
+    setSubImages(initialSubImages(item));
     setIsPopupOpen(true);
   };
 
@@ -50,7 +59,7 @@ const AssetInfoSection = ({ value, onChange }) => {
   };
 
   const handleSave = async () => {
-    if (!newSubCode || !newSubasset || !newDetail || !newPrice || !newQuantity || !newUnit || !newStatus || !newNote || !newTypeSubAsset) {
+    if (!newSubCode || !newSubasset || !newDetail || !newPrice || !newQuantity || !newUnit || !newStatus || !newTypeSubAsset) { // หมายเหตุไม่บังคับ
       alert("กรุณากรอกข้อมูลให้ครบถ้วน");
       return;
     }
@@ -76,15 +85,28 @@ const AssetInfoSection = ({ value, onChange }) => {
 
     try {
       let response;
+      let subId = editId;
+      let next;
       if (editMode) {
         response = await API.put(`/subasset/${editId}`, subAssetData);
-        setData(data.map(item => (item.sub_asset_id === editId ? { ...item, ...subAssetData } : item)));
+        next = data.map(item => (item.sub_asset_id === editId ? { ...item, ...subAssetData } : item));
         setStatusMessage("แก้ไขข้อมูลพัสดุย่อยสำเร็จ!");
       } else {
         response = await API.post('/subasset', subAssetData);
-        setData([...data, { ...subAssetData, ...(response.data?.data || {}) }]);
+        subId = response.data?.data?.sub_asset_id;
+        next = [...data, { ...subAssetData, ...(response.data?.data || {}) }];
         setStatusMessage("บันทึกข้อมูลพัสดุย่อยสำเร็จ!");
       }
+
+      // รูปภาพบันทึกหลังจากมี sub_asset_id แล้ว แล้วดึงชื่อไฟล์ล่าสุดมาแสดง
+      if (subId && hasImageChanges(subImages)) {
+        const errors = await saveSubAssetImages(subId, subImages);
+        const fresh = await API.get(`/subasset/${encodeURIComponent(value.main_asset_id)}`);
+        const updated = (fresh.data || []).find((x) => x.sub_asset_id === subId);
+        if (updated) next = next.map((x) => (x.sub_asset_id === subId ? { ...x, ...updated } : x));
+        if (errors.length) alert(`บันทึกข้อมูลแล้ว แต่รูปภาพมีปัญหา:\n${errors.join("\n")}`);
+      }
+      setData(next);
 
       setIsPopupOpen(false);
       resetForm();
@@ -121,6 +143,7 @@ const AssetInfoSection = ({ value, onChange }) => {
     setNewStatus("");
     setNewNote("");
     setNewTypeSubAsset("");
+    setSubImages(initialSubImages());
   };
 
   return (
@@ -133,7 +156,7 @@ const AssetInfoSection = ({ value, onChange }) => {
 
       {isPopupOpen && (
         <div className="subasset-popup-overlay" onClick={handleClosePopup}>
-          <div className="subasset-popup-container" onClick={(e) => e.stopPropagation()}>
+          <div className="subasset-popup-container" style={{ maxHeight: "90vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-bold text-gray-700 mb-4">{editMode ? "แก้ไขข้อมูลพัสดุย่อย" : "ข้อมูลพัสดุย่อย"}</h3>
             <div className="grid grid-cols-2 gap-4">
               {/* Inputs for all fields */}
@@ -193,10 +216,11 @@ const AssetInfoSection = ({ value, onChange }) => {
                 </select>
               </div>
               <div>
-                <label className="subasset-label">หมายเหตุ</label>
+                <label className="subasset-label">หมายเหตุ (ไม่บังคับ)</label>
                 <input type="text" className="subasset-input" value={newNote} onChange={(e) => setNewNote(e.target.value)} />
               </div>
-              <div className="subasset-popup-button-group">
+              <SubAssetImageFields images={subImages} onChange={setSubImages} labelClassName="subasset-label" />
+              <div className="subasset-popup-button-group" style={{ gridColumn: "1 / -1" }}>
                 <button className="subasset-cancel-button" onClick={handleClosePopup}>ยกเลิก</button>
                 <button className="subasset-save-button" onClick={handleSave} disabled={loading}>{loading ? "กำลังบันทึก..." : "บันทึก"}</button>
               </div>
@@ -210,6 +234,7 @@ const AssetInfoSection = ({ value, onChange }) => {
           <tr className="bg-gray-200 text-gray-700">
             <th className="border px-4 py-2">รหัสพัสดุย่อย</th>
             <th className="border px-4 py-2">รายการพัสดุย่อย</th>
+            <th className="border px-4 py-2">รูปภาพ</th>
             <th className="border px-4 py-2">ประเภทพัสดุ</th>
             <th className="border px-4 py-2">รายละเอียด</th>
             <th className="border px-4 py-2">ราคาต่อหน่วย</th>
@@ -225,6 +250,9 @@ const AssetInfoSection = ({ value, onChange }) => {
             <tr key={item.sub_asset_id ?? item.sub_asset_code} className="text-gray-700">
               <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
               <td className="border px-4 py-2">{item.sub_asset_name}</td>
+              <td className="border px-2 py-2">
+                <SubAssetThumbs item={item} onOpen={(f) => window.open(uploadsUrl(f), "_blank", "noopener")} />
+              </td>
               <td className="border px-4 py-2">{item.type_sub_asset}</td>
               <td className="border px-4 py-2">{item.details}</td>
               <td className="border px-4 py-2">{formatMoney(item.unit_price)}</td>

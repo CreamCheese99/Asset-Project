@@ -5,6 +5,7 @@ import '../css/ShowInfo.css'; // Import the CSS file
 import ActionButtons3 from '../components/ActionButtons3';
 import API from '../API'; // ปรับ path ตามที่อยู่ของไฟล์
 import { DEPARTMENT_LABEL, CONDITION_LABEL } from "../constants/options";
+import { SubAssetThumbs } from "../components/SubAssetImages";
 import { formatMoney, uploadsUrl } from "../utils/format";
 
 
@@ -289,6 +290,7 @@ const ShowInfo = () => {
               <tr className="bg-gray-200 text-gray-700">
                 <th className="border px-4 py-2">รหัสพัสดุย่อย</th>
                 <th className="border px-4 py-2">รายการพัสดุย่อย</th>
+                <th className="border px-4 py-2">รูปภาพ</th>
                 <th className="border px-4 py-2">ประเภทพัสดุ</th>
                 <th className="border px-4 py-2">รายละเอียด</th>
                 <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
@@ -304,6 +306,7 @@ const ShowInfo = () => {
                   <tr key={item.sub_asset_id} className="text-center">
                       <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
                       <td className="border px-4 py-2">{item.sub_asset_name}</td>
+                      <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={openModal} /></td>
                       <td className="border px-4 py-2">{item.type_sub_asset}</td>
                       <td className="border px-4 py-2">{item.details}</td>
                       <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>
@@ -315,7 +318,7 @@ const ShowInfo = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="9" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
+                  <td colSpan="10" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
                 </tr>
               )}
             </tbody>

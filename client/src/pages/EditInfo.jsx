@@ -5,6 +5,13 @@ import Breadcrumb7 from "../components/Breadcrumb7";
 import ActionButtons3 from "../components/ActionButtons3";
 import { FaEdit, FaTrash } from "react-icons/fa";
 import {
+  SubAssetImageFields,
+  SubAssetThumbs,
+  initialSubImages,
+  saveSubAssetImages,
+  hasImageChanges,
+} from "../components/SubAssetImages";
+import {
   DEPARTMENT_LABEL,
   CONDITION_LABEL,
   CONDITION_OPTIONS,
@@ -72,6 +79,7 @@ const EditInfo = () => {
   const [isPopupOpen, setIsPopupOpen] = useState(false);
   const [editSubId, setEditSubId] = useState(null);
   const [subForm, setSubForm] = useState(emptySub);
+  const [subImages, setSubImages] = useState(initialSubImages());
   const [savingSub, setSavingSub] = useState(false);
 
   // รูปภาพขยาย
@@ -187,9 +195,11 @@ const EditInfo = () => {
         status: item.status || "",
         note: item.note || "",
       });
+      setSubImages(initialSubImages(item));
     } else {
       setEditSubId(null);
       setSubForm(emptySub);
+      setSubImages(initialSubImages());
     }
     setIsPopupOpen(true);
   };
@@ -198,6 +208,7 @@ const EditInfo = () => {
     setIsPopupOpen(false);
     setEditSubId(null);
     setSubForm(emptySub);
+    setSubImages(initialSubImages());
   };
 
   const setSub = (name, value) => setSubForm((prev) => ({ ...prev, [name]: value }));
@@ -205,7 +216,7 @@ const EditInfo = () => {
   const handleSaveSubasset = async () => {
     const f = subForm;
     if (!f.sub_asset_code || !f.sub_asset_name || !f.details || !f.unit_price || !f.quantity ||
-        !f.counting_unit || !f.status || !f.note || !f.type_sub_asset) {
+        !f.counting_unit || !f.status || !f.type_sub_asset) { // หมายเหตุไม่บังคับ
       alert("กรุณากรอกข้อมูลให้ครบถ้วน");
       return;
     }
@@ -220,6 +231,7 @@ const EditInfo = () => {
 
     setSavingSub(true);
     try {
+      let subId = editSubId;
       if (editSubId !== null) {
         const res = await API.put(`/subasset/${editSubId}`, subAssetData);
         setSubAssets((prev) =>
@@ -229,7 +241,20 @@ const EditInfo = () => {
         );
       } else {
         const res = await API.post("/subasset", subAssetData);
+        subId = res.data?.data?.sub_asset_id;
         setSubAssets((prev) => [...prev, { ...subAssetData, ...(res.data?.data || {}) }]);
+      }
+
+      // รูปภาพบันทึกหลังจากมี sub_asset_id แล้ว จากนั้นโหลดรายการใหม่เพื่อแสดงรูปล่าสุด
+      if (subId && hasImageChanges(subImages)) {
+        const errors = await saveSubAssetImages(subId, subImages);
+        const fresh = await API.get(`/subasset/${encodeURIComponent(id)}`);
+        setSubAssets(Array.isArray(fresh.data) ? fresh.data : []);
+        if (errors.length) {
+          alert(`บันทึกข้อมูลแล้ว แต่รูปภาพมีปัญหา:\n${errors.join("\n")}`);
+          closeSubPopup();
+          return;
+        }
       }
       alert("บันทึกข้อมูลเรียบร้อยแล้ว");
       closeSubPopup();
@@ -478,7 +503,7 @@ const EditInfo = () => {
 
           {isPopupOpen && (
             <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-40" onClick={closeSubPopup}>
-              <div className="bg-white p-6 rounded-md shadow-md w-1/2" onClick={(e) => e.stopPropagation()}>
+              <div className="bg-white p-6 rounded-md shadow-md w-1/2 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
                 <h3 className="text-lg font-bold text-gray-700 mb-4">
                   {editSubId !== null ? "แก้ไขข้อมูลพัสดุย่อย" : "ข้อมูลพัสดุย่อย"}
                 </h3>
@@ -568,7 +593,7 @@ const EditInfo = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-gray-700 text-sm mb-2">หมายเหตุ</label>
+                    <label className="block text-gray-700 text-sm mb-2">หมายเหตุ (ไม่บังคับ)</label>
                     <input
                       type="text"
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
@@ -576,7 +601,8 @@ const EditInfo = () => {
                       onChange={(e) => setSub("note", e.target.value)}
                     />
                   </div>
-                  <div className="flex justify-end items-end mt-4">
+                  <SubAssetImageFields images={subImages} onChange={setSubImages} />
+                  <div className="col-span-2 flex justify-end items-end mt-4">
                     <button
                       className="bg-red-500 text-white px-4 py-2 rounded-xl hover:bg-red-700 mr-2"
                       onClick={closeSubPopup}
@@ -602,6 +628,7 @@ const EditInfo = () => {
               <tr className="bg-gray-200 text-gray-700">
                 <th className="border px-4 py-2">รหัสพัสดุย่อย</th>
                 <th className="border px-4 py-2">รายการพัสดุย่อย</th>
+                <th className="border px-4 py-2">รูปภาพ</th>
                 <th className="border px-4 py-2">ประเภทพัสดุ</th>
                 <th className="border px-4 py-2">รายละเอียด</th>
                 <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
@@ -618,6 +645,7 @@ const EditInfo = () => {
                   <tr key={item.sub_asset_id} className="text-center">
                     <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
                     <td className="border px-4 py-2">{item.sub_asset_name}</td>
+                    <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={setSelectedImage} /></td>
                     <td className="border px-4 py-2">{item.type_sub_asset}</td>
                     <td className="border px-4 py-2">{item.details}</td>
                     <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>
@@ -645,7 +673,7 @@ const EditInfo = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="10" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
+                  <td colSpan="11" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
                 </tr>
               )}
             </tbody>
