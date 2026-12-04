@@ -38,10 +38,15 @@ const ManageAssets = () => {
     const filtered = data.filter((item) => {
       return Object.entries(newFilters).every(([key, value]) => {
         if (!value) return true; // ถ้าค่าว่างข้ามการกรองนั้น
+        let filterValue = value.toString().trim().toLowerCase();
+        // คำค้น: ค้นหาบางส่วนได้ทั้งจากรหัสทรัพย์สินและชื่อทรัพย์สิน
+        if (key === "keyword") {
+          return [item.main_asset_id, item.main_asset_name].some((v) =>
+            (v ?? "").toString().toLowerCase().includes(filterValue)
+          );
+        }
+        // ตัวเลือกอื่น ๆ ต้องตรงกันทั้งหมด
         let dataValue = item[key]?.toString().toLowerCase() || "";
-        let filterValue = value.toString().toLowerCase();
-        // รหัสทรัพย์สินค้นหาบางส่วนได้ ส่วนตัวเลือกอื่น ๆ ต้องตรงกันทั้งหมด
-        if (key === "main_asset_id") return dataValue.includes(filterValue);
         return dataValue === filterValue;
       });
     });
