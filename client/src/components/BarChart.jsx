@@ -22,13 +22,13 @@ ChartJS.register(
   ChartDataLabels
 );
 
-const BarChart = ({ graphs = [] }) => {
+const BarChart = ({ graphs = [], onElementClick }) => {
   const [errorMessage, setErrorMessage] = useState("");
 
     // ฟังก์ชันแปลงค่าจากบาท → ล้าน
   const convertToMillion = (num) => {
     if (!num || isNaN(num)) return 0;
-    return parseFloat(num / 1_000_000).toFixed(2);
+    return Number((num / 1_000_000).toFixed(2));
   };
 
   // แปลงค่าภายใน datasets ให้เป็นหน่วยล้าน
@@ -40,6 +40,7 @@ const BarChart = ({ graphs = [] }) => {
 
     return {
       ...graph,
+      rawData: graph.data,
       data: {
         ...graph.data,
         datasets: convertedDatasets
@@ -96,11 +97,29 @@ const BarChart = ({ graphs = [] }) => {
                 indexAxis: graph.options?.indexAxis || "x",
                 maintainAspectRatio: false,
                 responsive: true,
+                // คลิกที่แท่งกราฟเพื่อกรองข้อมูลตามปี/ชุดข้อมูลที่เลือก
+                onClick: (event, elements, chart) => {
+                  if (!onElementClick || !elements.length) return;
+                  const { datasetIndex, index } = elements[0];
+                  onElementClick({
+                    index,
+                    label: chart.data.labels[index],
+                    datasetLabel: chart.data.datasets[datasetIndex]?.label,
+                  });
+                },
+                onHover: (event, elements) => {
+                  if (event?.native?.target) {
+                    event.native.target.style.cursor =
+                      onElementClick && elements.length ? "pointer" : "default";
+                  }
+                },
                 plugins: {
                   datalabels: {
                     anchor: 'end',
                     align: 'top',
-                    formatter: (value) => value,
+                    display: (ctx) => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
+                    formatter: (value) =>
+                      Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
                     font: {
                       weight: 'bold',
                       size: 12
@@ -134,8 +153,12 @@ const BarChart = ({ graphs = [] }) => {
                     callbacks: {
                       label: function(context) {
                         const label = context.dataset.label || '';
-                        const value = context.raw || 0;
-                        return `${label}: ${value} ล้านบาท`;
+                        const million = Number(context.raw || 0);
+                        const baht = graph.rawData?.datasets?.[context.datasetIndex]?.data?.[context.dataIndex];
+                        const bahtText = baht !== undefined
+                          ? ` (${Number(baht).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท)`
+                          : "";
+                        return `${label}: ${million.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ล้านบาท${bahtText}`;
                       }
                     }
                   }
@@ -170,11 +193,11 @@ const BarChart = ({ graphs = [] }) => {
                   // },
                   
                   y: {
-                    min: 0,              // เริ่มต้นที่ 1 ล้านบาท
-                    max: 5,              // สิ้นสุดที่ 6 ล้านบาท
+                    min: 0,
+                    suggestedMax: 5,     // อย่างน้อย 5 ล้านบาท ขยายอัตโนมัติถ้าข้อมูลมากกว่า
+                    grace: "10%",
                     ticks: {
-                      callback: (value) => `${value} `,
-                      stepSize: 1        // ระยะห่างระหว่างเส้น
+                      callback: (value) => Number(value).toLocaleString("en-US"),
                     },
                     title: {
                       display: !!graph.options?.yTitle,
@@ -185,7 +208,7 @@ const BarChart = ({ graphs = [] }) => {
                       },
                       padding: { top: 0, bottom: 0 }
                     },
-                    beginAtZero: false,  // เริ่มที่ 1 ไม่ต้องเริ่มที่ 0
+                    beginAtZero: true,
                   },
                 },
               }}

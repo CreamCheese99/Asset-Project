@@ -40,7 +40,9 @@ const ManageAssets = () => {
         if (!value) return true; // ถ้าค่าว่างข้ามการกรองนั้น
         let dataValue = item[key]?.toString().toLowerCase() || "";
         let filterValue = value.toString().toLowerCase();
-        return dataValue.includes(filterValue); // ค้นหาบางส่วน
+        // รหัสทรัพย์สินค้นหาบางส่วนได้ ส่วนตัวเลือกอื่น ๆ ต้องตรงกันทั้งหมด
+        if (key === "main_asset_id") return dataValue.includes(filterValue);
+        return dataValue === filterValue;
       });
     });
   
@@ -67,7 +69,7 @@ const ManageAssets = () => {
     const encodedId = encodeURIComponent(id); // เข้ารหัส ID ก่อนส่ง
     if (window.confirm("คุณแน่ใจหรือไม่ว่าต้องการลบข้อมูลนี้?")) {
       API
-        .delete(`http://localhost:5000/api/mainasset/${encodedId}`)
+        .delete(`/mainasset/${encodedId}`)
         .then(() => {
           // ลบข้อมูลจาก data และ filteredData
           setData((prevData) => prevData.filter((item) => item.main_asset_id !== id));

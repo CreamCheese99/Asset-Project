@@ -1,10 +1,11 @@
 import { useParams } from "react-router-dom";
 import React, { useState, useEffect } from "react";
-import axios from "axios";
 import Breadcrumb5 from "../components/Breadcrumb5";
 import '../css/ShowInfo.css'; // Import the CSS file
 import ActionButtons3 from '../components/ActionButtons3';
 import API from '../API'; // ปรับ path ตามที่อยู่ของไฟล์
+import { DEPARTMENT_LABEL, CONDITION_LABEL } from "../constants/options";
+import { formatMoney, uploadsUrl } from "../utils/format";
 
 
 const ShowInfo = () => {
@@ -32,9 +33,6 @@ const ShowInfo = () => {
     if (id) fetchAssetData();
   }, [id]);
 
-  const formatCurrency = (value) => {
-    return new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" }).format(value);
-  };
 
   const openModal = (img) => {
     setSelectedImage(img);
@@ -82,7 +80,7 @@ const ShowInfo = () => {
               />
             </div>
             <div>
-              <label className="label">ภาควิชา</label>
+              <label className="label">{DEPARTMENT_LABEL}</label>
               <input
                 type="text"
                 className="input-field-show"
@@ -91,7 +89,7 @@ const ShowInfo = () => {
               />
             </div>
             <div>
-              <label className="label">สภาพการครุภัณฑ์</label>
+              <label className="label">{CONDITION_LABEL}</label>
               <input
                 type="text"
                 className="input-field-show"
@@ -134,20 +132,11 @@ const ShowInfo = () => {
               />
             </div>
             <div>
-              <label className="label">วงเงินงบประมาณ</label>
+              <label className="label">วงเงินงบประมาณ (บาท)</label>
               <input
                 type="text"
                 className="input-field-show"
-                value={data.mainAsset?.budget_limit || ''}
-                readOnly
-              />
-            </div>
-            <div>
-              <label className="label">ราคากลาง</label>
-              <input
-                type="text"
-                className="input-field-show"
-                value={data.mainAsset?.averange_price || ''}
+                value={formatMoney(data.mainAsset?.budget_limit)}
                 readOnly
               />
             </div>
@@ -207,6 +196,16 @@ const ShowInfo = () => {
                 readOnly
               />
             </div>
+
+            <div>
+              <label className="label">จำนวน</label>
+              <input
+                type="text"
+                className="input-field-show"
+                value={data.mainAsset?.quantity ?? ''}
+                readOnly
+              />
+            </div>
           </div>
 
             {/* <div >
@@ -216,7 +215,7 @@ const ShowInfo = () => {
                     <div key={index} className="border rounded p-2 shadow-sm bg-white">
                       {img ? (
                         <img
-                          src={`http://localhost:5000/uploads/${img}`}
+                          src={uploadsUrl(img)}
                           alt={`รูปภาพ ${index + 1}`}
                           className="w-full h-40 object-cover rounded"
                         />
@@ -234,7 +233,7 @@ const ShowInfo = () => {
                   <div key={index} className="border rounded p-2 shadow-sm bg-white">
                     {img ? (
                       <img
-                        src={`http://localhost:5000/uploads/${img}`}
+                        src={uploadsUrl(img)}
                         alt={`รูปภาพ ${index + 1}`}
                         className="w-full h-40 object-cover rounded cursor-pointer"
                         onClick={() => openModal(img)}
@@ -259,7 +258,7 @@ const ShowInfo = () => {
                       &times;
                     </button>
                     <img
-                      src={`http://localhost:5000/uploads/${selectedImage}`}
+                      src={uploadsUrl(selectedImage)}
                       alt="ขยายรูป"
                       className="w-full max-h-[90vh] object-contain rounded"
                     />
@@ -288,10 +287,11 @@ const ShowInfo = () => {
           <table className="table-auto w-full border-collapse text-sm">
             <thead>
               <tr className="bg-gray-200 text-gray-700">
+                <th className="border px-4 py-2">รหัสพัสดุย่อย</th>
                 <th className="border px-4 py-2">รายการพัสดุย่อย</th>
                 <th className="border px-4 py-2">ประเภทพัสดุ</th>
                 <th className="border px-4 py-2">รายละเอียด</th>
-                <th className="border px-4 py-2">ราคาต่อหน่วย</th>
+                <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
                 <th className="border px-4 py-2">จำนวน</th>
                 <th className="border px-4 py-2">หน่วยนับ</th>
                 <th className="border px-4 py-2">การใช้งาน</th>
@@ -302,10 +302,11 @@ const ShowInfo = () => {
               {data.subAssets?.length > 0 ? (
                 data.subAssets.map((item) => (
                   <tr key={item.sub_asset_id} className="text-center">
-                     <td className="border px-4 py-2">{item.sub_asset_name}</td>
+                      <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
+                      <td className="border px-4 py-2">{item.sub_asset_name}</td>
                       <td className="border px-4 py-2">{item.type_sub_asset}</td>
                       <td className="border px-4 py-2">{item.details}</td>
-                      <td className="border px-4 py-2">{formatCurrency(item.unit_price)}</td>
+                      <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>
                       <td className="border px-4 py-2">{item.quantity}</td>
                       <td className="border px-4 py-2">{item.counting_unit}</td>
                       <td className="border px-4 py-2">{item.status}</td>
@@ -314,7 +315,7 @@ const ShowInfo = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
+                  <td colSpan="9" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
                 </tr>
               )}
             </tbody>

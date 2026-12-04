@@ -32,8 +32,10 @@ const ManageInfo = () => {
       try {
         await API.delete(`/department/${id}`);
         setData(data.filter((item) => item.department_id !== id));
+        alert("ลบภาควิชา/หน่วยงานเรียบร้อย");
       } catch (error) {
         console.error("Error deleting department:", error);
+        alert(error.response?.data?.error || "ไม่สามารถลบภาควิชา/หน่วยงานได้");
       }
     }
   };

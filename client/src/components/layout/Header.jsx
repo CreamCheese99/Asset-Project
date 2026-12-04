@@ -15,6 +15,7 @@ const Header = () => {
     localStorage.removeItem('roleId');
     localStorage.removeItem('userName'); 
     localStorage.removeItem('token');
+    localStorage.removeItem('departmentId');
     navigate('/'); // เปลี่ยนเส้นทางไปยังหน้า login
   };
 

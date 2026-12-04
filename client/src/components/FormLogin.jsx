@@ -84,6 +84,11 @@ function FormLogin() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
+        {import.meta.env.VITE_APP_MODE === 'local' && (
+          <p className="text-sm text-amber-700 bg-amber-50 rounded-lg p-2">
+            โหมด local: ไม่ต่อ LDAP ใช้อีเมลที่มีอยู่ในตาราง users เพื่อเข้าสู่ระบบ
+          </p>
+        )}
         {error && <p className="text-red-500">{error}</p>}
         <button
           type="submit"

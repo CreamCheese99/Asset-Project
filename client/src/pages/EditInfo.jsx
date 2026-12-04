@@ -1,45 +1,78 @@
-import React, { useState, useEffect } from 'react';
-import API from '../API';
-import { useParams, useNavigate } from 'react-router-dom';
-import Breadcrumb7 from '../components/Breadcrumb7';
-import ActionButtons3 from '../components/ActionButtons3';
-import {  FaEdit, FaTrash } from "react-icons/fa";
+import React, { useState, useEffect } from "react";
+import API from "../API";
+import { useParams } from "react-router-dom";
+import Breadcrumb7 from "../components/Breadcrumb7";
+import ActionButtons3 from "../components/ActionButtons3";
+import { FaEdit, FaTrash } from "react-icons/fa";
+import {
+  DEPARTMENT_LABEL,
+  CONDITION_LABEL,
+  CONDITION_OPTIONS,
+  USAGE_OPTIONS,
+  BUDGET_TYPE_OPTIONS,
+  COUNTING_UNIT_OPTIONS,
+  withCurrent,
+  isDepartmentStaff,
+  canEditAssets,
+} from "../constants/options";
+import {
+  formatMoney,
+  parseDecimalInput,
+  formatDecimalInput,
+  uploadsUrl,
+} from "../utils/format";
+
+const inputClass = (editable) =>
+  `w-full border-2 border-blue-100 rounded-xl p-2 ${editable ? "bg-white" : "bg-yellow-100"}`;
+
+// แปลงค่าวันที่จากฐานข้อมูลเป็น yyyy-mm-dd สำหรับ <input type="date">
+const toDateInput = (value) => {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const d = new Date(value);
+  if (isNaN(d)) return "";
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
+};
+
+const emptySub = {
+  sub_asset_code: "",
+  sub_asset_name: "",
+  type_sub_asset: "",
+  details: "",
+  unit_price: "",
+  quantity: "",
+  counting_unit: "",
+  status: "",
+  note: "",
+};
 
 const EditInfo = () => {
   const { id } = useParams();
-  const [data, setData] = useState(null);
+  const roleId = localStorage.getItem("roleId");
+  const userDepartmentId = localStorage.getItem("departmentId");
+  const staff = isDepartmentStaff();
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isEditing, setIsEditing] = useState(false);
-  // const [updatedData, setUpdatedData] = useState(null);
-  const [successMessage, setSuccessMessage] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
-  const navigate = useNavigate();
+  const [dirty, setDirty] = useState(false); // มีการแก้ไขที่ยังไม่บันทึก
+  const [saving, setSaving] = useState(false);
 
-  // State สำหรับจัดการ subasset (เพิ่ม, แก้ไข, ลบ)
+  const [mainAsset, setMainAsset] = useState(null);
+  const [subAssets, setSubAssets] = useState([]);
+
+  const [departments, setDepartments] = useState([]);
+  const [assetTypes, setAssetTypes] = useState([]);
+
+  // popup พัสดุย่อย
   const [isPopupOpen, setIsPopupOpen] = useState(false);
-  const [editMode, setEditMode] = useState(false);
-  const [editId, setEditId] = useState(null);
-  const [newSubasset, setNewSubasset] = useState("");
-  const [newDetail, setNewDetail] = useState("");
-  const [newPrice, setNewPrice] = useState("");
-  const [newQuantity, setNewQuantity] = useState("");
-  const [newUnit, setNewUnit] = useState("");
-  const [newStatus, setNewStatus] = useState("");
-  const [newNote, setNewNote] = useState("");
-  const [newTypeSubAsset, setNewTypeSubAsset] = useState("");
-  const [isClicked, setIsClicked] = useState(false);
-  const [currentUser, setCurrentUser] = useState(null);
-  const [usersInDepartment, setUsersInDepartment] = useState([]);
+  const [editSubId, setEditSubId] = useState(null);
+  const [subForm, setSubForm] = useState(emptySub);
+  const [savingSub, setSavingSub] = useState(false);
 
-
-  const [updatedData, setUpdatedData] = useState({ mainAsset: { responsible_person: '' } });
-  const [departmentId, setDepartmentId] = useState(null);
-
-
-  // ดึง roleId จาก localStorage
-  const roleId = localStorage.getItem("roleId");
-
+  // รูปภาพขยาย
+  const [selectedImage, setSelectedImage] = useState(null);
 
   useEffect(() => {
     if (!id) {
@@ -48,340 +81,229 @@ const EditInfo = () => {
       return;
     }
 
-    const fetchAssetData = async () => {
+    const load = async () => {
       try {
-        const response = await API.get(`/mainasset/${encodeURIComponent(id)}`);
-        setData(response.data);
-
-        if (response.data?.mainAsset) {
-          setUpdatedData({ mainAsset: { ...response.data.mainAsset } });
-        }
-      } catch (error) {
-        console.error("Error fetching data:", error);
+        const [assetRes, deptRes, typeRes] = await Promise.all([
+          API.get(`/mainasset/${encodeURIComponent(id)}`),
+          API.get("/department").catch(() => ({ data: [] })),
+          API.get("/asset_type").catch(() => ({ data: [] })),
+        ]);
+        const asset = assetRes.data?.mainAsset;
+        setMainAsset({
+          ...asset,
+          date_received: toDateInput(asset?.date_received),
+        });
+        setSubAssets(assetRes.data?.subAssets || []);
+        setDepartments(Array.isArray(deptRes.data) ? deptRes.data : []);
+        setAssetTypes(Array.isArray(typeRes.data) ? typeRes.data : []);
+      } catch (err) {
+        console.error("Error fetching data:", err);
         setError("ไม่สามารถโหลดข้อมูลได้");
       } finally {
         setLoading(false);
       }
     };
-
-    fetchAssetData();
+    load();
   }, [id]);
 
-  
+  const handleChange = (name, value) => {
+    setMainAsset((prev) => ({ ...prev, [name]: value }));
+    if (!/^image\d$/.test(name)) setDirty(true); // รูปภาพบันทึกทันทีตอนอัปโหลด
+  };
 
-  useEffect(() => {
-    const fetchCurrentUser = async () => {
-      const userId = localStorage.getItem("userId");
-      if (userId) {
-        try {
-          const response = await API.get(`/users/${userId}`);
-          setCurrentUser(response.data);
-        } catch (error) {
-          console.error("Error fetching current user:", error);
-        }
-      }
-    };
-  
-    fetchCurrentUser();
-  }, []);
-
-
-//****************************************************************************** */
- // ดึง departmentId จาก localStorage
- useEffect(() => {
-  const storedDepartmentId = localStorage.getItem('departmentId');
-  if (storedDepartmentId) {
-    setDepartmentId(storedDepartmentId);
-  }
-}, []);
-
-// ดึงข้อมูลผู้ใช้จาก API เมื่อ departmentId มีค่า
-useEffect(() => {
-  if (departmentId) {
-    API
-      .get(`http://localhost:5000/api/users/by-department/${departmentId}`)
-      .then(response => {
-        setUsersInDepartment(response.data);
-      })
-      .catch(error => {
-        console.error('Error fetching users:', error);
-      });
-  }
-}, [departmentId]); // รันฟังก์ชันนี้เมื่อ departmentId เปลี่ยนแปลง
-
-const handleChangeMainasset1 = (e) => {
-  setUpdatedData({
-    ...updatedData,
-    mainAsset: {
-      ...updatedData?.mainAsset,
-      responsible_person: e.target.value,
-    },
-  });
-};
-
-const handleSaveMainasset = async () => {
-//************************************************************ */
-
-   
-  // const handleSaveMainasset = async () => {
-  try {
-    // ส่งข้อมูลที่แก้ไขไปยัง API ด้วย API
-    // const response = await API.put('/mainasset/:id', updatedData.mainAsset);
-    const response = await API.put('/api/mainasset/:id', updatedData.mainAsset);
-
-    if (response.status === 200) {
-      // ข้อมูลบันทึกสำเร็จ
+  const handleSaveMainasset = async () => {
+    if (!mainAsset?.main_asset_name) {
+      alert("กรุณากรอกชื่อสินทรัพย์");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        ...mainAsset,
+        department_id: staff ? userDepartmentId : mainAsset.department_id,
+        budget_limit: mainAsset.budget_limit === "" ? 0 : mainAsset.budget_limit,
+        quantity: mainAsset.quantity === "" ? null : mainAsset.quantity,
+      };
+      await API.put(`/mainasset/${encodeURIComponent(mainAsset.main_asset_id)}`, payload);
+      const dept = departments.find((d) => String(d.department_id) === String(payload.department_id));
+      if (dept) handleChange("department_name", dept.department_name);
       alert("บันทึกข้อมูลสำเร็จ");
-      // ปิดโหมดการแก้ไข
-      setIsEditing(false);
-    } else {
-      // ถ้ามีข้อผิดพลาดจาก API
-      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+      setDirty(false);
+    } catch (err) {
+      console.error("Error saving data:", err);
+      alert(err.response?.data?.error || err.response?.data?.message || "เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+    } finally {
+      setSaving(false);
     }
-  } catch (error) {
-    console.error("Error saving data: ", error);
-    alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
-  }
-};
-  
-
-  const handleChangeMainasset = (e) => {
-    const { name, value } = e.target;
-    setUpdatedData((prevData) => ({
-      ...prevData,
-      mainAsset: {
-        ...prevData.mainAsset,
-        [name]: value,  // อัปเดตค่า responsible_person ที่เลือก
-      },
-    }));
-  };
-   const handleButtonClickMainasset = () => {
-     setIsEditing(true);  // เปลี่ยนสถานะการแก้ไข
-   };
-   
-
-
-  
-  
-  
-  /*****************subasset************* */
-// Function to handle opening the popup for adding or editing
-const handleButtonClick = (item = null) => {
-  resetForm();
-  setEditMode(!!item); // Set edit mode if item exists
-  if (item) {
-    setEditId(item.sub_asset_id); // Use sub_asset_id as editId
-    setNewSubasset(item.sub_asset_name);
-    setNewDetail(item.details);
-    setNewPrice(item.unit_price.toString());
-    setNewQuantity(item.quantity.toString());
-    setNewUnit(item.counting_unit);
-    setNewStatus(item.status);
-    setNewNote(item.note);
-    setNewTypeSubAsset(item.type_sub_asset);
-  }
-  setIsPopupOpen(true);
-};
-
-// Function to close the popup
-const handleClosePopup = () => {
-  setIsPopupOpen(false);
-  setEditMode(false);
-};
-
-// Reset the form fields
-const resetForm = () => {
-  setNewSubasset("");
-  setNewDetail("");
-  setNewPrice("");
-  setNewQuantity("");
-  setNewUnit("");
-  setNewStatus("");
-  setNewNote("");
-  setNewTypeSubAsset("");
-};
-
-
-
-// เพิ่มข้อมูล subasset ใหม่
-const handleSaveSubasset = async (e) => {
-  e.preventDefault();
-
-  if (
-    !newSubasset || !newDetail || !newPrice || !newQuantity ||!newUnit || !newStatus || !newNote || !newTypeSubAsset
-  ) {
-    alert("กรุณากรอกข้อมูลให้ครบถ้วน");
-    return;
-  }
-
-  if (!data?.mainAsset?.main_asset_id) {
-    console.error("main_asset_id ไม่พบข้อมูล!");
-    alert("เกิดข้อผิดพลาด: ไม่พบข้อมูล Main Asset ID");
-    return;
-  }
-
-  const subAssetData = {
-    sub_asset_name: newSubasset,
-    details: newDetail,
-    quantity: parseInt(newQuantity),
-    unit_price: parseFloat(newPrice),
-    counting_unit: newUnit,
-    status: newStatus,
-    note: newNote,
-    type_sub_asset: newTypeSubAsset,
-    main_asset_id: data.mainAsset.main_asset_id,
   };
 
-  try {
-    const url = editMode
-      ? `http://localhost:5000/api/subasset/${editId}`
-      : "http://localhost:5000/api/subasset";
-    const method = editMode ? "put" : "post";
-
-    const response = await API[method](url, subAssetData);
-    console.log("บันทึกข้อมูลสำเร็จ:", response.data);
-
-
-// อัปเดตหรือเพิ่ม subasset ใน state
-if (editMode) {
-  setData(prevData => ({
-    ...prevData,
-    subasset: (prevData.subasset || []).map(item =>
-      item.sub_asset_id === editId ? { ...item, ...subAssetData } : item
-    ),
-  }));
-} else {
-  const newSubAsset = {
-    ...subAssetData,
-    sub_asset_id: response.data?.sub_asset_id || Date.now() // fallback กันพัง
-  };
-  setData(prevData => ({
-    ...prevData,
-    subasset: [
-      ...(prevData.subasset || []),
-      newSubAsset,
-    ],
-  }));
-}
-
-
-   
-    alert("✅ บันทึกข้อมูลเรียบร้อยแล้ว!");
-
-    // ปิด popup และล้างฟอร์ม
-    setIsPopupOpen(false);
-    resetForm();
-  } catch (error) {
-    console.error("เกิดข้อผิดพลาดในการบันทึกข้อมูล:", error);
-    alert("❌ เกิดข้อผิดพลาดในการบันทึกข้อมูล!");
-  }
-};
-
-// ลบข้อมูล subasset
-const handleDelete = async (subId) => {
-  const confirmDelete = window.confirm("คุณแน่ใจหรือไม่ว่าต้องการลบรายการนี้?");
-  if (!confirmDelete) return;
-
-  console.log(" ลบ subasset id:", subId);
-
-  try {
-    await API.delete(`/subasset/${subId}`);
-    
-    // อัปเดตข้อมูลใน state หลังจากการลบ
-    setData(prevData => ({
-      ...prevData,
-      subasset: prevData.subasset.filter(item => item.sub_asset_id !== subId),
-    }
-  ));
-  alert("ลบข้อมูลสำเร็จ!");
-
-    console.log("✅ ลบข้อมูลสำเร็จ");
-  } catch (error) {
-    console.error("❌ เกิดข้อผิดพลาดในการลบข้อมูล:", error);
-    alert("เกิดข้อผิดพลาดในการลบข้อมูล!");
-  }
-};
-
-
-// Format currency
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" }).format(value);
-};
-
-  const [isOpen, setIsOpen] = useState(false); // <-- moved up
-  const [selectedImage, setSelectedImage] = useState(null); // <-- moved up
-const openModal = (img) => {
-  setSelectedImage(img);
-  setIsOpen(true);
-};
-
-const closeModal = () => {
-  setIsOpen(false);
-  setSelectedImage(null);
-};
-
-if (loading) {
-  return <div className="text-center py-10">Loading...</div>;
-}
-
-if (error) {
-  return <div className="text-center py-10 text-red-500">{error}</div>;
-}
-
-const images = [
-  data.mainAsset?.image1,
-  data.mainAsset?.image2,
-  data.mainAsset?.image3,
-  data.mainAsset?.image4,
-  data.mainAsset?.image5,
-];
-
-
-const handleImageChange = (e, index) => {
-  const file = e.target.files[0];
-  if (file) {
+  const handleImageChange = (e, index) => {
+    const file = e.target.files[0];
+    if (!file) return;
     const formData = new FormData();
     formData.append("image", file);
     formData.append("index", index);
-    formData.append("asset_id", updatedData.mainAsset.main_asset_id);
+    formData.append("asset_id", mainAsset.main_asset_id);
 
-    API
-      .post("http://localhost:5000/api/update-image", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      })
-      .then((res) => {
-        // อัปเดตภาพใหม่ใน state
-        const updatedImages = [...images];
-        updatedImages[index] = res.data.filename;
-        setImages(updatedImages);
-      })
+    API.post("/update-image", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    })
+      .then((res) => handleChange(`image${index + 1}`, res.data.filename))
       .catch((err) => {
         console.error("อัปโหลดรูปภาพไม่สำเร็จ", err);
+        alert("อัปโหลดรูปภาพไม่สำเร็จ");
       });
+  };
+
+  /* ***************** พัสดุย่อย ***************** */
+  const openSubPopup = (item = null) => {
+    if (item) {
+      setEditSubId(item.sub_asset_id);
+      setSubForm({
+        sub_asset_code: item.sub_asset_code || "",
+        sub_asset_name: item.sub_asset_name || "",
+        type_sub_asset: item.type_sub_asset || "",
+        details: item.details || "",
+        unit_price: item.unit_price != null ? parseDecimalInput(String(item.unit_price), 2) : "",
+        quantity: item.quantity != null ? String(item.quantity) : "",
+        counting_unit: item.counting_unit || "",
+        status: item.status || "",
+        note: item.note || "",
+      });
+    } else {
+      setEditSubId(null);
+      setSubForm(emptySub);
+    }
+    setIsPopupOpen(true);
+  };
+
+  const closeSubPopup = () => {
+    setIsPopupOpen(false);
+    setEditSubId(null);
+    setSubForm(emptySub);
+  };
+
+  const setSub = (name, value) => setSubForm((prev) => ({ ...prev, [name]: value }));
+
+  const handleSaveSubasset = async () => {
+    const f = subForm;
+    if (!f.sub_asset_code || !f.sub_asset_name || !f.details || !f.unit_price || !f.quantity ||
+        !f.counting_unit || !f.status || !f.note || !f.type_sub_asset) {
+      alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+      return;
+    }
+
+    const subAssetData = {
+      ...f,
+      sub_asset_code: f.sub_asset_code.trim(),
+      quantity: parseInt(f.quantity, 10),
+      unit_price: parseFloat(f.unit_price),
+      main_asset_id: mainAsset.main_asset_id,
+    };
+
+    setSavingSub(true);
+    try {
+      if (editSubId !== null) {
+        const res = await API.put(`/subasset/${editSubId}`, subAssetData);
+        setSubAssets((prev) =>
+          prev.map((item) =>
+            item.sub_asset_id === editSubId ? { ...item, ...subAssetData, ...(res.data || {}) } : item
+          )
+        );
+      } else {
+        const res = await API.post("/subasset", subAssetData);
+        setSubAssets((prev) => [...prev, { ...subAssetData, ...(res.data?.data || {}) }]);
+      }
+      alert("บันทึกข้อมูลเรียบร้อยแล้ว");
+      closeSubPopup();
+    } catch (err) {
+      console.error("เกิดข้อผิดพลาดในการบันทึกข้อมูล:", err);
+      alert("เกิดข้อผิดพลาดในการบันทึกข้อมูล");
+    } finally {
+      setSavingSub(false);
+    }
+  };
+
+  const handleDeleteSub = async (subId) => {
+    if (!window.confirm("คุณแน่ใจหรือไม่ว่าต้องการลบรายการนี้?")) return;
+    try {
+      await API.delete(`/subasset/${subId}`);
+      setSubAssets((prev) => prev.filter((item) => item.sub_asset_id !== subId));
+      alert("ลบข้อมูลสำเร็จ");
+    } catch (err) {
+      console.error("เกิดข้อผิดพลาดในการลบข้อมูล:", err);
+      alert("เกิดข้อผิดพลาดในการลบข้อมูล");
+    }
+  };
+
+  if (loading) return <div className="text-center py-10">Loading...</div>;
+  if (error) return <div className="text-center py-10 text-red-500">{error}</div>;
+  if (!mainAsset) return <div className="text-center py-10 text-red-500">ไม่พบข้อมูล</div>;
+
+  // เจ้าหน้าที่ภาควิชาแก้ไขได้เฉพาะข้อมูลของภาควิชาตนเอง
+  if (staff && String(mainAsset.department_id) !== String(userDepartmentId)) {
+    return (
+      <div className="text-center py-10 text-red-500">
+        คุณไม่มีสิทธิ์แก้ไขข้อมูลพัสดุของภาควิชา/หน่วยงานอื่น
+      </div>
+    );
   }
-};
 
+  const canEditMain = canEditAssets(roleId);
+  // หน้านี้คือหน้าแก้ไข: ผู้มีสิทธิ์แก้ไขได้ทันที ไม่ต้องกดปุ่มก่อน
+  const editable = canEditMain;
 
+  const departmentOptions = staff
+    ? departments.filter((d) => String(d.department_id) === String(userDepartmentId))
+    : departments;
+  const assetTypeNames = withCurrent(
+    assetTypes.map((t) => t.asset_type_name),
+    mainAsset.asset_type
+  );
 
+  const images = [1, 2, 3, 4, 5].map((n) => mainAsset[`image${n}`]);
 
-// Loading and error state
-if (loading) return <div className="text-center py-10">Loading...</div>;
-if (error) return <div className="text-center py-10 text-red-500">{error}</div>;
+  const textField = (label, name, props = {}) => (
+    <div>
+      <label className="block text-gray-700 text-sm mb-2">{label}</label>
+      <input
+        type="text"
+        className={inputClass(editable)}
+        value={mainAsset[name] ?? ""}
+        readOnly={!editable}
+        onChange={(e) => handleChange(name, e.target.value)}
+        {...props}
+      />
+    </div>
+  );
 
-
-
-
-
-
+  const selectField = (label, name, options, props = {}) => (
+    <div>
+      <label className="block text-gray-700 text-sm mb-2">{label}</label>
+      <select
+        className={inputClass(editable)}
+        value={mainAsset[name] ?? ""}
+        disabled={!editable}
+        onChange={(e) => handleChange(name, e.target.value)}
+        {...props}
+      >
+        <option value="">-- กรุณาเลือก --</option>
+        {withCurrent(options, mainAsset[name]).map((opt) => (
+          <option key={opt} value={opt}>{opt}</option>
+        ))}
+      </select>
+    </div>
+  );
 
   return (
     <div style={{ backgroundColor: "#f1f8e9" }} className="min-h-screen font-sans">
       <Breadcrumb7 />
       <div className="container mx-auto p-4">
-        {/* ข้อความตอบกลับ */}
-        {successMessage && <div className="text-green-500 py-2">{successMessage}</div>}
-        {errorMessage && <div className="text-red-500 py-2">{errorMessage}</div>}
-
+        {!canEditMain && (
+          <div className="mt-4 rounded-md border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-800">
+            บัญชีของคุณดูข้อมูลได้อย่างเดียว การแก้ไขข้อมูลพัสดุทำได้เฉพาะเจ้าหน้าที่ประจำคณะและเจ้าหน้าที่ภาควิชา
+          </div>
+        )}
 
         {/* ข้อมูลครุภัณฑ์ */}
         <div className="bg-white mt-4 p-4 rounded-md shadow-md">
@@ -389,165 +311,63 @@ if (error) return <div className="text-center py-10 text-red-500">{error}</div>;
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-gray-700 text-sm mb-2">รหัสทรัพย์สิน</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.main_asset_id || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="main_asset_id"
-              />
+              <input type="text" className={inputClass(false)} value={mainAsset.main_asset_id || ""} readOnly />
             </div>
             <div>
-              <label className="block text-gray-700 text-sm mb-2">ภาควิชา</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.department_name || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="department_id"
-              />
+              <label className="block text-gray-700 text-sm mb-2">{DEPARTMENT_LABEL}</label>
+              <select
+                className={inputClass(editable && !staff)}
+                value={mainAsset.department_id ?? ""}
+                disabled={!editable || staff}
+                onChange={(e) => handleChange("department_id", e.target.value)}
+              >
+                <option value="">-- กรุณาเลือก --</option>
+                {departmentOptions.map((d) => (
+                  <option key={d.department_id} value={d.department_id}>{d.department_name}</option>
+                ))}
+              </select>
             </div>
-            <div>
-              <label className="block text-gray-700 text-sm mb-2">สภาพการครุภัณฑ์</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.status || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="status"
-              />
-            </div>
+            {selectField(CONDITION_LABEL, "status", CONDITION_OPTIONS)}
           </div>
         </div>
-
-
 
         {/* วิธีการได้มา */}
         <div className="bg-white mt-4 p-4 rounded-md shadow-md">
           <h3 className="text-lg font-bold text-gray-700 mb-4">วิธีการได้มา</h3>
           <div className="grid grid-cols-2 gap-4">
+            {textField("ปีงบประมาณ", "fiscal_year", { type: "number", min: 2500, max: 2700 })}
+            {textField("วันที่ตรวจรับ", "date_received", { type: "date" })}
+            {selectField("ประเภทเงิน", "budget_type", BUDGET_TYPE_OPTIONS)}
             <div>
-              <label className="block text-gray-700 text-sm mb-2">ปีงบประมาณ</label>
+              <label className="block text-gray-700 text-sm mb-2">วงเงินงบประมาณ (บาท)</label>
               <input
                 type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.fiscal_year || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="fiscal_year"
-              />
-            </div>
-            <div>
-              <label className="block text-gray-700 text-sm mb-2">วันที่ตรวจรับ</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.date_received || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="date_received"
-              />
-            </div>
-            <div>
-              <label className="block text-gray-700 text-sm mb-2">ประเภทเงิน</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.budget_type || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="budget_type"
-              />
-            </div>
-            <div>
-              <label className="block text-gray-700 text-sm mb-2">วงเงินงบประมาณ</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.budget_limit || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="budget_limit"
-              />
-            </div>
-            <div>
-              <label className="block text-gray-700 text-sm mb-2">ราคากลาง</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.averange_price || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="averange_price"
+                inputMode="decimal"
+                className={inputClass(editable)}
+                value={editable ? formatDecimalInput(mainAsset.budget_limit) : formatMoney(mainAsset.budget_limit)}
+                readOnly={!editable}
+                onChange={(e) => handleChange("budget_limit", parseDecimalInput(e.target.value, 2))}
               />
             </div>
           </div>
         </div>
 
-
-
         {/* รายละเอียดพัสดุ */}
         <div className="bg-white mt-4 p-4 rounded-md shadow-md">
           <h3 className="text-lg font-bold text-gray-700 mb-4">รายละเอียดพัสดุ</h3>
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-gray-700 mb-2">ชื่อสินทรัพย์</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.main_asset_name || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="main_asset_name"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gray-700 mb-2">ประเภทสินทรัพย์</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.asset_type || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="asset_type"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gray-700 mb-2">สถานที่ใช้งาน</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.location_use || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="location_use"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gray-700 mb-2">การใช้งาน</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.usage || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="usage"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gray-700 mb-2">สถานที่ส่งมอบ</label>
-              <input
-                type="text"
-                className="w-full border-2 border-blue-100 rounded-xl p-2 bg-yellow-100 focus:bg-white"
-                value={updatedData?.mainAsset?.location_deliver || ''}
-                readOnly={!isEditing}
-                onChange={handleChangeMainasset}
-                name="location_deliver"
-              />
-            </div>
+            {textField("ชื่อสินทรัพย์", "main_asset_name")}
+            {selectField("ประเภทสินทรัพย์", "asset_type", assetTypeNames)}
+            {textField("สถานที่ใช้งาน", "location_use")}
+            {selectField("การใช้งาน", "usage", USAGE_OPTIONS)}
+            {textField("สถานที่ส่งมอบ", "location_deliver")}
+            {textField("ผู้รับผิดชอบ", "responsible_person")}
+            {textField("จำนวน", "quantity", {
+              type: "number",
+              min: 1,
+              step: 1,
+              onChange: (e) => handleChange("quantity", e.target.value.replace(/[^\d]/g, "")),
+            })}
           </div>
 
           <div>
@@ -557,17 +377,15 @@ if (error) return <div className="text-center py-10 text-red-500">{error}</div>;
                 <div key={index} className="border rounded p-2 shadow-sm bg-white">
                   {img ? (
                     <img
-                      src={`http://localhost:5000/uploads/${img}`}
+                      src={uploadsUrl(img)}
                       alt={`รูปภาพ ${index + 1}`}
                       className="w-full h-40 object-cover rounded cursor-pointer"
-                      onClick={() => openModal(img)}
+                      onClick={() => setSelectedImage(img)}
                     />
                   ) : (
                     <p className="text-sm text-gray-500 text-center">ไม่มีรูปภาพ</p>
                   )}
-
-                  {/* ✅ เพิ่ม input type file เมื่ออยู่ในโหมดแก้ไข */}
-                  {isEditing && (
+                  {editable && (
                     <input
                       type="file"
                       accept="image/*"
@@ -579,310 +397,233 @@ if (error) return <div className="text-center py-10 text-red-500">{error}</div>;
               ))}
             </div>
 
-  {/* Modal แสดงรูปภาพเดิม */}
-  {isOpen && (
-    <div
-      className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50"
-      onClick={closeModal}
-    >
-      <div className="relative max-w-4xl w-full px-4" onClick={(e) => e.stopPropagation()}>
-        <button
-          className="absolute top-2 right-2 text-white text-2xl"
-          onClick={closeModal}
-        >
-          &times;
-        </button>
-        <img
-          src={`http://localhost:5000/uploads/${selectedImage}`}
-          alt="ขยายรูป"
-          className="w-full max-h-[90vh] object-contain rounded"
-        />
-      </div>
-    </div>
-  )}
-</div>
-
-          
+            {selectedImage && (
+              <div
+                className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50"
+                onClick={() => setSelectedImage(null)}
+              >
+                <div className="relative max-w-4xl w-full px-4" onClick={(e) => e.stopPropagation()}>
+                  <button className="absolute top-2 right-2 text-white text-2xl" onClick={() => setSelectedImage(null)}>
+                    &times;
+                  </button>
+                  <img src={uploadsUrl(selectedImage)} alt="ขยายรูป" className="w-full max-h-[90vh] object-contain rounded" />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        
-          {roleId === "3" && (
-            <div className="flex justify-end space-x-4">
-              {!isEditing ? (
-                <button
-                  className="px-4 py-2 mt-4 bg-gray-300 hover:bg-orange-500 text-white rounded-xl"
-                  onClick={handleButtonClickMainasset}
-                >
-                  แก้ไข
-                </button>
-              ) : (
-                <button
-                  className="px-4 py-2 mt-4 bg-blue-400 hover:bg-blue-700 text-white rounded-xl"
-                  onClick={handleSaveMainasset}
-                >
-                  บันทึก
-                </button>
-              )}
+        {canEditMain && (
+          <div className="sticky bottom-0 z-30 mt-4 flex flex-wrap items-center justify-end gap-3 rounded-md border border-blue-100 bg-white/95 p-3 shadow-lg backdrop-blur">
+            <span className={`mr-auto text-sm ${dirty ? "text-orange-600 font-semibold" : "text-gray-500"}`}>
+              {dirty ? "มีการแก้ไขที่ยังไม่ได้บันทึก" : "แก้ไขข้อมูลในช่องด้านบนได้ทันที แล้วกดบันทึก"}
+            </span>
+            <button
+              className="rounded-xl bg-gray-400 px-4 py-2 text-white hover:bg-gray-600 disabled:opacity-50"
+              onClick={() => window.confirm("ยกเลิกการแก้ไขที่ยังไม่บันทึก?") && window.location.reload()}
+              disabled={saving || !dirty}
+            >
+              ยกเลิกการแก้ไข
+            </button>
+            <button
+              className="rounded-xl bg-blue-600 px-6 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              onClick={handleSaveMainasset}
+              disabled={saving || !dirty}
+            >
+              {saving ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
+            </button>
+          </div>
+        )}
+
+        {/* ตารางแสดงข้อมูลพัสดุย่อย */}
+        <div className="bg-white mt-4 p-4 rounded-md shadow-md overflow-x-auto">
+          <h3 className="text-lg font-bold text-gray-700 mb-4">ข้อมูลพัสดุย่อย</h3>
+          {canEditMain && (
+            <div className="flex justify-between items-center mb-6">
+              <button
+                className="bg-green-500 text-white px-4 py-2 rounded-xl hover:bg-green-700"
+                onClick={() => openSubPopup()}
+              >
+                + เพิ่ม
+              </button>
             </div>
           )}
 
-
-{roleId === "4" && (
-  <div className="bg-white mt-4 p-4 rounded-md shadow-md">
-    <h3 className="text-lg font-bold text-gray-700 mb-4">ผู้รับผิดชอบ</h3>
-
-    {isEditing ? (
-      <div>
-        <label className="input-label">ผู้รับผิดชอบ</label>
-        <select
-          className="input-field"
-          name="responsible_person"
-          value={updatedData?.mainAsset?.responsible_person || ''}  // ตรวจสอบให้แน่ใจว่าค่า value ตรงกับข้อมูลผู้รับผิดชอบ
-          onChange={handleChangeMainasset1}  // ตรวจสอบว่า handleChangeMainasset ถูกต้อง
-        >
-          <option value="">-- เลือกผู้รับผิดชอบ --</option>
-          {usersInDepartment.map((user) => (
-            <option key={user.user_id} value={user.user_name}>
-              {user.user_name}  
-            </option>
-          ))}
-        </select>
-      </div>
-    ) : (
-      <p className="text-gray-600">
-        {updatedData?.mainAsset?.responsible_person || 'ไม่ระบุ'}  
-      </p>
-    )}
-
-    <div className="flex justify-end space-x-4">
-      {!isEditing ? (
-        <button
-          className="px-4 py-2 mt-4 bg-gray-300 hover:bg-orange-500 text-white rounded-xl"
-          onClick={handleButtonClickMainasset}  // เรียกฟังก์ชันเมื่อกดปุ่มแก้ไข
-        >
-          แก้ไข
-        </button>
-      ) : (
-        <button
-          className="px-4 py-2 mt-4 bg-blue-400 hover:bg-blue-700 text-white rounded-xl"
-          onClick={handleSaveMainasset}  // เรียกฟังก์ชันเมื่อบันทึก
-        >
-          บันทึก
-        </button>
-      )}
-    </div>
-  </div>
-)}
-
-
-
-
-
-          
-
-    
-        {/* ตารางแสดงข้อมูลพัสดุย่อย */} 
-        <div className="bg-white mt-4 p-4 rounded-md shadow-md overflow-x-auto">
-          <h3 className="text-lg font-bold text-gray-700 mb-4">ข้อมูลพัสดุย่อย</h3>
-          <div className="flex justify-between items-center mb-6">
-            <button
-              className="bg-green-500 text-white px-4 py-2 rounded-xl hover:bg-green-700"
-              onClick={() => handleButtonClick()}
-            >
-              + เพิ่ม
-            </button>
-          </div>
           {isPopupOpen && (
-            <div
-              className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50"
-              onClick={handleClosePopup}
-            >
-              <div
-                className="bg-white p-6 rounded-md shadow-md w-1/2"
-                onClick={(e) => e.stopPropagation()}
-              >
+            <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-40" onClick={closeSubPopup}>
+              <div className="bg-white p-6 rounded-md shadow-md w-1/2" onClick={(e) => e.stopPropagation()}>
                 <h3 className="text-lg font-bold text-gray-700 mb-4">
-                  {editMode ? "แก้ไขข้อมูลพัสดุย่อย" : "ข้อมูลพัสดุย่อย"}
+                  {editSubId !== null ? "แก้ไขข้อมูลพัสดุย่อย" : "ข้อมูลพัสดุย่อย"}
                 </h3>
                 <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-gray-700 text-sm mb-2">รหัสพัสดุย่อย</label>
+                    <input
+                      type="text"
+                      className="w-full border-2 border-blue-100 rounded-xl p-2"
+                      placeholder="เช่น A, B-01"
+                      value={subForm.sub_asset_code}
+                      onChange={(e) => setSub("sub_asset_code", e.target.value)}
+                    />
+                  </div>
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">รายการพัสดุย่อย</label>
                     <input
                       type="text"
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      placeholder="รายการพัสดุย่อย"
-                      value={newSubasset}
-                      onChange={(e) => setNewSubasset(e.target.value)}
+                      value={subForm.sub_asset_name}
+                      onChange={(e) => setSub("sub_asset_name", e.target.value)}
                     />
                   </div>
-
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">ประเภทพัสดุ</label>
                     <input
                       type="text"
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newTypeSubAsset}
-                      onChange={(e) => setNewTypeSubAsset(e.target.value)}
+                      value={subForm.type_sub_asset}
+                      onChange={(e) => setSub("type_sub_asset", e.target.value)}
                     />
                   </div>
-
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">รายละเอียด</label>
+                    <textarea
+                      className="w-full border-2 border-blue-100 rounded-xl p-2"
+                      rows={3}
+                      value={subForm.details}
+                      onChange={(e) => setSub("details", e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-gray-700 text-sm mb-2">ราคาต่อหน่วย (บาท)</label>
                     <input
                       type="text"
+                      inputMode="decimal"
+                      placeholder="0.00"
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newDetail}
-                      onChange={(e) => setNewDetail(e.target.value)}
+                      value={formatDecimalInput(subForm.unit_price)}
+                      onChange={(e) => setSub("unit_price", parseDecimalInput(e.target.value, 2))}
                     />
                   </div>
-
-                  <div>
-                    <label className="block text-gray-700 text-sm mb-2">ราคาต่อหน่วย</label>
-                    <input
-                      type="number"
-                      className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newPrice}
-                      onChange={(e) => setNewPrice(e.target.value)}
-                    />
-                  </div>
-
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">จำนวน</label>
                     <input
                       type="number"
+                      min="1"
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newQuantity}
-                      onChange={(e) => setNewQuantity(e.target.value)}
+                      value={subForm.quantity}
+                      onChange={(e) => setSub("quantity", e.target.value.replace(/[^\d]/g, ""))}
                     />
                   </div>
-
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">หน่วยนับ</label>
                     <select
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newUnit}
-                      onChange={(e) => setNewUnit(e.target.value)}
+                      value={subForm.counting_unit}
+                      onChange={(e) => setSub("counting_unit", e.target.value)}
                     >
                       <option value="">-- กรุณาเลือก --</option>
-                      <option>เครื่อง</option>
-                      <option>เตียง</option>
-                      <option>แผ่น</option>
-                      <option>โหล</option>
-                      <option>ใบ</option>
-                      <option>คัน</option>
-                      <option>ขด</option>
-                      <option>ชุด</option>
-                      <option>ตัว</option>
-                      <option>ตู้</option>
-                      <option>บาน</option>
-                      <option>ผืน</option>
-                      <option>ระบบ</option>
-                      <option>หลัง</option>
+                      {withCurrent(COUNTING_UNIT_OPTIONS, subForm.counting_unit).map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
                     </select>
                   </div>
-
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">การใช้งาน</label>
                     <select
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newStatus}
-                      onChange={(e) => setNewStatus(e.target.value)}
+                      value={subForm.status}
+                      onChange={(e) => setSub("status", e.target.value)}
                     >
                       <option value="">-- กรุณาเลือก --</option>
-                      <option>ใช้งาน</option>
-                      <option>ส่งซ่อม</option>
-                      <option>ชำรุด</option>
-                      <option>บริจาค/โอน</option>
-                      <option>รับโอน</option>
-                      <option>จำหน่าย</option>
+                      {withCurrent(USAGE_OPTIONS, subForm.status).map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
                     </select>
                   </div>
-
-                  
                   <div>
                     <label className="block text-gray-700 text-sm mb-2">หมายเหตุ</label>
                     <input
                       type="text"
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
-                      value={newNote}
-                      onChange={(e) => setNewNote(e.target.value)}
+                      value={subForm.note}
+                      onChange={(e) => setSub("note", e.target.value)}
                     />
                   </div>
-
-
-                  <div className="flex justify-end mt-4">
+                  <div className="flex justify-end items-end mt-4">
                     <button
                       className="bg-red-500 text-white px-4 py-2 rounded-xl hover:bg-red-700 mr-2"
-                      onClick={handleClosePopup}
+                      onClick={closeSubPopup}
                     >
                       ยกเลิก
                     </button>
                     <button
-                      type="button" // <<< เพิ่มตรงนี้
+                      type="button"
                       className="bg-blue-500 text-white px-4 py-2 rounded-xl hover:bg-blue-700"
                       onClick={handleSaveSubasset}
-                      disabled={loading}
+                      disabled={savingSub}
                     >
-                      {loading ? "กำลังบันทึก..." : "บันทึก"}
+                      {savingSub ? "กำลังบันทึก..." : "บันทึก"}
                     </button>
-
                   </div>
                 </div>
               </div>
             </div>
           )}
+
           <table className="table-auto w-full border-collapse text-sm">
             <thead>
               <tr className="bg-gray-200 text-gray-700">
+                <th className="border px-4 py-2">รหัสพัสดุย่อย</th>
                 <th className="border px-4 py-2">รายการพัสดุย่อย</th>
                 <th className="border px-4 py-2">ประเภทพัสดุ</th>
                 <th className="border px-4 py-2">รายละเอียด</th>
-                <th className="border px-4 py-2">ราคาต่อหน่วย</th>
+                <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
                 <th className="border px-4 py-2">จำนวน</th>
                 <th className="border px-4 py-2">หน่วยนับ</th>
                 <th className="border px-4 py-2">การใช้งาน</th>
                 <th className="border px-4 py-2">หมายเหตุ</th>
-                <th className="border px-4 py-2">จัดการ</th>
+                {canEditMain && <th className="border px-4 py-2">จัดการ</th>}
               </tr>
             </thead>
             <tbody>
-              {data.subAssets?.length > 0 ? (
-                data.subAssets.map((item) => (
+              {subAssets.length > 0 ? (
+                subAssets.map((item) => (
                   <tr key={item.sub_asset_id} className="text-center">
+                    <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
                     <td className="border px-4 py-2">{item.sub_asset_name}</td>
                     <td className="border px-4 py-2">{item.type_sub_asset}</td>
                     <td className="border px-4 py-2">{item.details}</td>
-                    <td className="border px-4 py-2">{formatCurrency(item.unit_price)}</td>
+                    <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>
                     <td className="border px-4 py-2">{item.quantity}</td>
                     <td className="border px-4 py-2">{item.counting_unit}</td>
                     <td className="border px-4 py-2">{item.status}</td>
                     <td className="border px-4 py-2">{item.note}</td>
-                    <td className="border px-4 py-2">
-                      <button
-                        className="text-yellow-500 hover:text-yellow-700 bg-gray-100 rounded-lg p-2 mr-2"
-                        onClick={() => handleButtonClick(item)}
-                      >
-                        <FaEdit />
-                      </button>
-                     <button
-                        className="text-red-500 hover:text-red-700 bg-gray-100 rounded-lg p-2"
-                        onClick={() => handleDelete(item.sub_asset_id)} 
-                      >
-                        <FaTrash />
-                      </button>
-
-                    </td>
+                    {canEditMain && (
+                      <td className="border px-4 py-2">
+                        <button
+                          className="text-yellow-500 hover:text-yellow-700 bg-gray-100 rounded-lg p-2 mr-2"
+                          onClick={() => openSubPopup(item)}
+                        >
+                          <FaEdit />
+                        </button>
+                        <button
+                          className="text-red-500 hover:text-red-700 bg-gray-100 rounded-lg p-2"
+                          onClick={() => handleDeleteSub(item.sub_asset_id)}
+                        >
+                          <FaTrash />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
+                  <td colSpan="10" className="text-center text-gray-500 py-4">ไม่มีข้อมูล</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-
       </div>
       <ActionButtons3 />
     </div>

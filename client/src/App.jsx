@@ -12,8 +12,17 @@ import EditInfo from './pages/EditInfo'
 import GuideBook from './pages/GuideBook'
 
 import { useEffect, useState } from 'react';
+import { canEditAssets } from './constants/options';
 
   
+
+// แสดงหน้าเฉพาะบทบาทที่กำหนด (ให้ตรงกับเมนูใน Header)
+const RoleRoute = ({ roles, children }) => {
+  const roleId = localStorage.getItem('roleId');
+  return roles.includes(roleId)
+    ? children
+    : <div className="text-center py-10 text-red-500">คุณไม่มีสิทธิ์ในการเข้าถึงหน้านี้</div>;
+};
 
 function App() {
 
@@ -25,7 +34,7 @@ function App() {
         <Route path="/" element={<Layout />}>
           <Route index element={<Login />} />
           <Route path="manage-assets" element={<ManageAssets />} />
-          <Route path="manage-permissions" element={<ManagePermissions />} />
+          <Route path="manage-permissions" element={<RoleRoute roles={['2', '3']}><ManagePermissions /></RoleRoute>} />
           {/* <Route path="asset-list" element={<AssetList />} /> */}
           {/* <Route path="add-asset" element={<AddAsset />} />  */}
 
@@ -33,16 +42,16 @@ function App() {
         <Route 
           path="/add-asset" 
           element={
-            (roleId ===  '3') ? (
+            canEditAssets(roleId) ? (
               <AddAsset />
             ) : (
-              <div>คุณไม่มีสิทธ์ในการเข้าถึงหน้านี้ เนื่องจากเป็นส่วนเพิ่มข้อมูลครุภัณฑ์ ของเจ้าหนเาที่ภาควิชาเท่านั้น</div> // แสดงข้อความการเข้าถึงถูกปฏิเสธหรือเปลี่ยนเส้นทาง
+              <div>คุณไม่มีสิทธิ์ในการเข้าถึงหน้านี้ เนื่องจากเป็นส่วนเพิ่มข้อมูลครุภัณฑ์ ของเจ้าหน้าที่ประจำคณะและเจ้าหน้าที่ภาควิชาเท่านั้น</div> // แสดงข้อความการเข้าถึงถูกปฏิเสธหรือเปลี่ยนเส้นทาง
             )
           } 
         />
 
 
-          <Route path="manage-personal-info" element={<ManagePerInfo/>} />
+          <Route path="manage-personal-info" element={<RoleRoute roles={['3']}><ManagePerInfo/></RoleRoute>} />
           <Route path="/home" element={<Home/>}/>
           <Route path="/show-info/:id" element={<ShowInfo/>}/>
           <Route path="/edit-info/:id" element={<EditInfo/>}/>

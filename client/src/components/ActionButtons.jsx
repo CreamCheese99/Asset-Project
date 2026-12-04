@@ -3,13 +3,14 @@ import { useNavigate } from "react-router-dom";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
 import { FaFilePdf } from "react-icons/fa";
+import { canEditAssets } from "../constants/options";
 // import { useReactToPrint } from "react-to-print";
 
 // const ActionButtons = ({ data, roleId, printRef }) => { 
   const ActionButtons = ({ data, roleId,  }) => { 
   const navigate = useNavigate();
 
-  if (roleId !== '3') return null;
+  if (!canEditAssets(roleId)) return null;
 
   const handleAddClick = () => {
     navigate("/add-asset");

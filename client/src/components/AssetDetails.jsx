@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import API from "../API";
 import "../css/AssetDetails.css"; // นำเข้าไฟล์ CSS
+import { USAGE_OPTIONS, withCurrent } from "../constants/options";
 
 const AssetDetails = ({ value, onChange }) => {
   const [images, setImages] = useState([null, null, null, null, null]);
@@ -62,7 +63,7 @@ const AssetDetails = ({ value, onChange }) => {
             type="text"
             className="input-field"
             placeholder="กรอกชื่อสินทรัพย์"
-            value={value.main_asset_name}
+            value={value.main_asset_name || ""}
             onChange={(e) => onChange("main_asset_name", e.target.value)}
           />
         </div>
@@ -90,7 +91,7 @@ const AssetDetails = ({ value, onChange }) => {
             type="text"
             className="input-field"
             placeholder="สถานที่ใช้งาน"
-            value={value.location_use}
+            value={value.location_use || ""}
             onChange={(e) => onChange("location_use", e.target.value)}
           />
         </div>
@@ -103,12 +104,9 @@ const AssetDetails = ({ value, onChange }) => {
             onChange={(e) => onChange("usage", e.target.value)}
           >
             <option value="">-- กรุณาเลือก --</option>
-            <option value="ใช้งาน">ใช้งาน</option>
-            <option value="ส่งซ่อม">ส่งซ่อม</option>
-            <option value="ชำรุด">ชำรุด</option>
-            <option value="บริจาค/โอน">บริจาค/โอน</option>
-            <option value="รับโอน">รับโอน</option>
-            <option value="จำหน่าย">จำหน่าย</option>
+            {withCurrent(USAGE_OPTIONS, value.usage).map((opt) => (
+              <option key={opt} value={opt}>{opt}</option>
+            ))}
           </select>
         </div>
 
@@ -118,21 +116,34 @@ const AssetDetails = ({ value, onChange }) => {
             type="text"
             className="input-field"
             placeholder="สถานที่ส่งมอบ"
-            value={value.location_deliver}
+            value={value.location_deliver || ""}
             onChange={(e) => onChange("location_deliver", e.target.value)}
           />
         </div>
-{/* 
+
         <div>
           <label className="input-label">ผู้รับผิดชอบ</label>
           <input
             type="text"
             className="input-field"
-            placeholder="ผู้รับผิดชอบ"
-            value={value.responsible_person}
+            placeholder="ชื่อผู้รับผิดชอบ"
+            value={value.responsible_person || ""}
             onChange={(e) => onChange("responsible_person", e.target.value)}
           />
-        </div> */}
+        </div>
+
+        <div>
+          <label className="input-label">จำนวน</label>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            className="input-field"
+            placeholder="จำนวนพัสดุหลัก"
+            value={value.quantity ?? ""}
+            onChange={(e) => onChange("quantity", e.target.value.replace(/[^\d]/g, ""))}
+          />
+        </div>
 
         {/* อัปโหลดรูปภาพ 5 รูป */}
         {Array.from({ length: 5 }, (_, index) => (

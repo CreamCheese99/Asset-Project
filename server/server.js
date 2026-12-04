@@ -5,21 +5,42 @@ const multer = require("multer");  // นำเข้า multer
 const pool = require("./db");
 const app = express();
 const LdapAuth = require('./LdapAuth');
-const saveUserToDatabase = require('./saveUserToDatabase'); 
-const PORT = 443;
+const config = require('./config');
+const crypto = require('crypto');
+const {
+  ROLES,
+  signToken,
+  authenticate,
+  authorize,
+  auditLog,
+  scopedDepartment,
+  canAccessDepartment,
+} = require('./auth');
+const PORT = config.port;
 
-// ใช้ cors สำหรับการอนุญาตให้เข้าถึง API
+console.log(`APP_MODE = ${config.APP_MODE}`);
+if (config.isLocal) {
+  console.warn('!!! APP_MODE=local: ล็อกอินโดยไม่ตรวจรหัสผ่าน LDAP — ห้ามใช้บนเครื่อง production !!!');
+}
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // อยู่หลัง nginx: ใช้ IP จริงจาก X-Forwarded-For ใน audit log
+
+// ใช้ cors สำหรับการอนุญาตให้เข้าถึง API (กำหนดใน server/.env -> CORS_ORIGINS)
 const corsOptions = {
-  origin: 'http://miso.siet.kmitl.ac.th', // เปลี่ยนเป็น Domain หรือ Public IP ของ Front-end ของคุณ
+  origin: config.corsOrigins,
   methods: 'GET,HEAD,PUT,PATCH,POST,DELETE', // อนุญาต HTTP Methods ที่ใช้
   credentials: true, // อนุญาตให้ส่ง Cookie/Authorization headers ข้าม Origin
   optionsSuccessStatus: 204 // สำหรับ Preflight requests (OPTIONS method)
 };
 app.use(cors(corsOptions));
 
-// ตั้งค่าขีดจำกัดสำหรับ body-parser โดยกำหนดให้รองรับข้อมูลขนาดใหญ่
-app.use(bodyParser.json({ limit: "50mb" })); // ตั้งขีดจำกัดเป็น 50MB
-app.use(bodyParser.urlencoded({ limit: "50mb", extended: true })); // รองรับข้อมูล urlencoded ขนาดใหญ่
+// JSON/form ปกติมีขนาดเล็ก (รูปภาพส่งแบบ multipart ผ่าน multer ซึ่งจำกัดขนาดแยก)
+app.use(bodyParser.json({ limit: "1mb" }));
+app.use(bodyParser.urlencoded({ limit: "1mb", extended: true }));
+
+// ทุกเส้นทาง /api ต้องเข้าสู่ระบบ (ยกเว้น /api/login, /api/app-mode) และผ่านนโยบายสิทธิ์
+app.use('/api', auditLog, authenticate, authorize);
 
 // กำหนดการจัดเก็บไฟล์โดยใช้ multer
 const storage = multer.diskStorage({
@@ -27,12 +48,49 @@ const storage = multer.diskStorage({
     cb(null, 'uploads/'); // กำหนดโฟลเดอร์เก็บไฟล์
   },
   filename: function (req, file, cb) {
-    cb(null, Date.now() + '-' + file.originalname); // ตั้งชื่อไฟล์ที่บันทึก
+    // ไม่ใช้ชื่อไฟล์จากผู้ใช้ (ป้องกัน path traversal / ชื่อไฟล์แปลก) ใช้ timestamp + สุ่ม + นามสกุลที่อนุญาต
+    cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${IMAGE_TYPES[file.mimetype]}`);
   }
 });
 
-// สร้าง instance ของ multer
-const upload = multer({ storage: storage });
+const IMAGE_TYPES = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+};
+
+// รับเฉพาะไฟล์รูปภาพ ไม่เกิน 5MB ต่อไฟล์
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 5 },
+  fileFilter: (req, file, cb) => {
+    if (IMAGE_TYPES[file.mimetype]) return cb(null, true);
+    cb(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'อนุญาตเฉพาะไฟล์รูปภาพ (jpg, png, gif, webp)'));
+  },
+});
+
+// ตรวจว่าผู้ใช้เข้าถึงครุภัณฑ์นี้ได้หรือไม่ (เจ้าหน้าที่ภาควิชา = เฉพาะภาควิชาตนเอง)
+// คืน true ถ้าผ่าน, ถ้าไม่ผ่านจะตอบ 403/404 ให้แล้วคืน false
+async function ensureAssetAccess(req, res, mainAssetId) {
+  const r = await pool.query('SELECT department_id FROM mainasset WHERE main_asset_id = $1', [mainAssetId]);
+  if (r.rowCount === 0) {
+    res.status(404).json({ error: 'ไม่พบข้อมูลครุภัณฑ์' });
+    return false;
+  }
+  if (!canAccessDepartment(req.user, r.rows[0].department_id)) {
+    res.status(403).json({ error: 'คุณไม่มีสิทธิ์เข้าถึงข้อมูลของภาควิชา/หน่วยงานอื่น' });
+    return false;
+  }
+  return true;
+}
+
+// ลบไฟล์ที่ multer บันทึกไว้แล้ว เมื่อคำขอนั้นบันทึกข้อมูลไม่สำเร็จ
+const fs = require('fs');
+function removeUploadedFiles(req) {
+  const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
+  files.forEach((f) => fs.unlink(f.path, () => {}));
+}
 //เพิ่ม mainasset
 app.post('/api/mainasset-add', upload.fields([ 
   { name: 'image1', maxCount: 1 },
@@ -58,6 +116,7 @@ app.post('/api/mainasset-add', upload.fields([
       responsible_person,
       department_id,
       curriculum,
+      quantity,
     } = req.body;
 
     // แปลง curriculum ให้เป็น array หากจำเป็น
@@ -73,16 +132,19 @@ try {
     curriculumArray = [];
   }
 } catch (err) {
+  removeUploadedFiles(req);
   return res.status(400).json({ error: 'Invalid curriculum format (must be JSON array)' });
 }
 
 // ตรวจสอบว่ามีข้อมูลหลักสูตรหรือไม่
 if (!Array.isArray(curriculumArray) || curriculumArray.length === 0) {
+  removeUploadedFiles(req);
   return res.status(400).json({ error: 'Missing or invalid curriculum data' });
 }
 
     // ตรวจสอบว่า curriculum ถูกส่งมาหรือไม่
     if (!curriculumArray || curriculumArray.length === 0) {
+      removeUploadedFiles(req);
       return res.status(400).json({ error: 'Missing or empty curriculum data' });
     }
 
@@ -96,11 +158,32 @@ if (!Array.isArray(curriculumArray) || curriculumArray.length === 0) {
 
     // ตรวจสอบฟิลด์ที่จำเป็น
     if (!main_asset_id || !main_asset_name) {
+      removeUploadedFiles(req);
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
+    // เจ้าหน้าที่ภาควิชาเพิ่มได้เฉพาะภาควิชาตนเอง
+    if (!canAccessDepartment(req.user, department_id)) {
+      removeUploadedFiles(req);
+      return res.status(403).json({ error: 'คุณไม่มีสิทธิ์เพิ่มข้อมูลของภาควิชา/หน่วยงานอื่น' });
+    }
+
+    // บันทึกพัสดุหลักและหลักสูตรใน transaction เดียว (ถ้าส่วนใดผิดพลาดจะไม่บันทึกครึ่ง ๆ)
+    const client = await pool.connect();
+    let newAsset;
+    try {
+    await client.query('BEGIN');
+
+    // ป้องกันรหัสทรัพย์สินซ้ำ
+    const dup = await client.query('SELECT 1 FROM mainasset WHERE main_asset_id = $1', [main_asset_id]);
+    if (dup.rowCount > 0) {
+      await client.query('ROLLBACK');
+      removeUploadedFiles(req);
+      return res.status(409).json({ error: `รหัสทรัพย์สิน ${main_asset_id} มีอยู่แล้ว` });
+    }
+
     // INSERT mainasset
-    const newAsset = await pool.query(
+    newAsset = await client.query(
       `INSERT INTO mainasset (
         main_asset_id, 
         main_asset_name, 
@@ -120,16 +203,17 @@ if (!Array.isArray(curriculumArray) || curriculumArray.length === 0) {
         image2,
         image3,
         image4,
-        image5
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING *`,
+        image5,
+        quantity
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
       [
         main_asset_id,
         main_asset_name,
         status,
         fiscal_year,
         date_received,
-        budget_limit,
-        averange_price,
+        budget_limit === '' || budget_limit == null ? 0 : budget_limit,
+        averange_price === '' || averange_price == null ? 0 : averange_price, // ไม่มีช่องราคากลางในฟอร์มแล้ว
         budget_type,
         asset_type,
         location_use,
@@ -141,28 +225,39 @@ if (!Array.isArray(curriculumArray) || curriculumArray.length === 0) {
         images[1] || null,
         images[2] || null,
         images[3] || null,
-        images[4] || null
+        images[4] || null,
+        quantity === '' || quantity == null ? 1 : parseInt(quantity, 10)
       ]
     );
     
 
-    // INSERT assetcurriculum
+    // INSERT assetcurriculum (asset_curriculum_name เป็น NOT NULL -> ใช้ชื่อหลักสูตร)
     for (const curriculumId of curriculumArray) {
-      const result = await pool.query(
-        `INSERT INTO assetcurriculum (
-          curriculum_id, 
-          main_asset_id
-        ) VALUES ($1, $2) RETURNING *`,
+      const result = await client.query(
+        `INSERT INTO assetcurriculum (curriculum_id, main_asset_id, asset_curriculum_name)
+         SELECT curriculum_id, $2, curriculum_name FROM curriculum WHERE curriculum_id = $1
+         RETURNING *`,
         [curriculumId, main_asset_id]
       );
-      console.log('Inserted into assetcurriculum:', result.rows[0]);
+      if (result.rowCount === 0) {
+        throw Object.assign(new Error(`ไม่พบหลักสูตรรหัส ${curriculumId}`), { status: 400 });
+      }
+    }
+
+    await client.query('COMMIT');
+    } catch (txError) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txError;
+    } finally {
+      client.release();
     }
 
     res.status(201).json({ message: 'Asset added successfully', data: newAsset.rows[0] });
 
   } catch (error) {
     console.error('Error adding asset:', error);
-    if (error instanceof multer.MulterError) {
+    removeUploadedFiles(req);
+    if (error instanceof multer.MulterError || error.status === 400) {
       return res.status(400).json({ error: error.message });
     }
     res.status(500).json({ error: 'Server Error' });
@@ -193,6 +288,7 @@ app.get("/api/mainasset", async (req, res) => {
         mainasset.responsible_person,
         mainasset.budget_type, 
         mainasset.fiscal_year, 
+        mainasset.quantity,
         COUNT(subasset.sub_asset_id) AS subamount 
       FROM mainasset  
       LEFT JOIN subasset ON mainasset.main_asset_id = subasset.main_asset_id 
@@ -201,6 +297,12 @@ app.get("/api/mainasset", async (req, res) => {
 
     let conditions = [];
     let values = [];
+
+    const deptFilter = scopedDepartment(req.user) ?? department_id;
+    if (deptFilter) {
+      values.push(deptFilter);
+      conditions.push(`mainasset.department_id = $${values.length}`);
+    }
 
     if (conditions.length > 0) {
       query += " WHERE " + conditions.join(" AND ");
@@ -216,7 +318,8 @@ app.get("/api/mainasset", async (req, res) => {
         mainasset.responsible_person,
         mainasset.asset_type, 
         mainasset.budget_type, 
-        mainasset.fiscal_year
+        mainasset.fiscal_year,
+        mainasset.quantity
       ORDER BY mainasset.fiscal_year ASC;
     `;
 
@@ -256,7 +359,7 @@ app.get("/api/mainasset", async (req, res) => {
 //   } catch (err) {
 //     // เพิ่มการแสดงข้อความข้อผิดพลาด
 //     console.error("ข้อผิดพลาดในการดึงข้อมูล:", err);
-//     res.status(500).json({ error: "เกิดข้อผิดพลาดในการดึงข้อมูลจากฐานข้อมูล", message: err.message });
+//     res.status(500).json({ error: "เกิดข้อผิดพลาดในการดึงข้อมูลจากฐานข้อมูล" });
 //   }
 // });
 
@@ -267,9 +370,10 @@ app.get('/api/mainasset-assetlist', async (req, res) => {
       SELECT ma.main_asset_id, ma.main_asset_name, ma.status, 
              ma.image1, ma.image2, ma.image3, ma.image4, ma.image5
       FROM mainasset ma
+      WHERE ($1::int IS NULL OR ma.department_id = $1::int)
     `;
     
-    const result = await pool.query(query);
+    const result = await pool.query(query, [scopedDepartment(req.user)]);
     
     if (result.rows.length === 0) {
       return res.status(404).json({ error: "ไม่พบข้อมูล" });
@@ -279,7 +383,7 @@ app.get('/api/mainasset-assetlist', async (req, res) => {
     res.json(result.rows);
   } catch (err) {
     console.error("ข้อผิดพลาดในการดึงข้อมูล:", err);
-    res.status(500).json({ error: "เกิดข้อผิดพลาดในการดึงข้อมูลจากฐานข้อมูล", message: err.message });
+    res.status(500).json({ error: "เกิดข้อผิดพลาดในการดึงข้อมูลจากฐานข้อมูล" });
   }
 });
 
@@ -305,7 +409,6 @@ app.get("/api/mainasset/:id", async (req, res) => {
   try {
     const encodedId = req.params.id;
     const id = decodeURIComponent(encodedId);
-    console.log("Decoded ID:", id);
 
     const mainAssetQuery = `
       SELECT mainasset.*, department.department_name
@@ -317,6 +420,9 @@ app.get("/api/mainasset/:id", async (req, res) => {
 
     if (mainAssetResult.rows.length === 0) {
       return res.status(404).json({ message: "Main asset not found" });
+    }
+    if (!canAccessDepartment(req.user, mainAssetResult.rows[0].department_id)) {
+      return res.status(403).json({ message: "คุณไม่มีสิทธิ์เข้าถึงข้อมูลของภาควิชา/หน่วยงานอื่น" });
     }
 
     const subAssetQuery = `SELECT * FROM public.subasset WHERE main_asset_id = $1`;
@@ -345,30 +451,36 @@ app.delete('/api/mainasset/:id', async (req, res) => {
   const encodedId = req.params.id;
   const mainAssetId = decodeURIComponent(encodedId); // ถอดรหัส ID
 
+  if (!(await ensureAssetAccess(req, res, mainAssetId))) return;
+
+  const client = await pool.connect();
   try {
-    await pool.query('BEGIN');
+    await client.query('BEGIN');
 
     // ตรวจสอบก่อนว่ามี main_asset_id อยู่ในฐานข้อมูลหรือไม่
     const checkQuery = 'SELECT * FROM public.mainasset WHERE main_asset_id = $1';
-    const checkResult = await pool.query(checkQuery, [mainAssetId]);
+    const checkResult = await client.query(checkQuery, [mainAssetId]);
 
     if (checkResult.rows.length === 0) {
-      await pool.query('ROLLBACK');
+      await client.query('ROLLBACK');
       return res.status(404).json({ message: 'ไม่พบข้อมูลที่จะลบ' });
     }
 
-    // ลบข้อมูล subasset ก่อน
-    await pool.query('DELETE FROM public.subasset WHERE main_asset_id = $1', [mainAssetId]);
+    // ลบข้อมูล subasset และหลักสูตรที่ผูกไว้ก่อน
+    await client.query('DELETE FROM public.subasset WHERE main_asset_id = $1', [mainAssetId]);
+    await client.query('DELETE FROM public.assetcurriculum WHERE main_asset_id = $1', [mainAssetId]);
     // ลบข้อมูล mainasset
-    await pool.query('DELETE FROM public.mainasset WHERE main_asset_id = $1', [mainAssetId]);
+    await client.query('DELETE FROM public.mainasset WHERE main_asset_id = $1', [mainAssetId]);
 
-    await pool.query('COMMIT');
+    await client.query('COMMIT');
     res.status(200).json({ message: 'ลบข้อมูลสำเร็จ' });
 
   } catch (err) {
-    await pool.query('ROLLBACK');
+    await client.query('ROLLBACK');
     console.error('เกิดข้อผิดพลาดในการลบ:', err);
     res.status(500).json({ message: 'เกิดข้อผิดพลาดในการลบข้อมูล' });
+  } finally {
+    client.release();
   }
 });
 
@@ -404,7 +516,7 @@ app.delete('/api/mainasset/:id', async (req, res) => {
 //         fiscal_year = $3,
 //         date_received = $4,
 //         budget_limit = $5,
-//         averange_price = $6,
+//         averange_price = COALESCE($6, averange_price),
 //         budget_type = $7,
 //         asset_type = $8,
 //         location_use = $9,
@@ -524,7 +636,15 @@ app.put('/api/mainasset/:id', async (req, res) => {
     image3,
     image4,
     image5,
+    quantity,
   } = req.body;
+  // ใช้รหัสจาก URL เท่านั้น (ไม่เชื่อ main_asset_id ใน body)
+  const assetId = decodeURIComponent(req.params.id);
+
+  if (!(await ensureAssetAccess(req, res, assetId))) return;
+  if (!canAccessDepartment(req.user, department_id)) {
+    return res.status(403).json({ error: 'ไม่สามารถย้ายครุภัณฑ์ไปภาควิชา/หน่วยงานอื่นได้' });
+  }
 
   try {
     // สร้างคำสั่ง SQL สำหรับการอัปเดตข้อมูล
@@ -547,7 +667,8 @@ app.put('/api/mainasset/:id', async (req, res) => {
         image2 = $15,
         image3 = $16,
         image4 = $17,
-        image5 = $18
+        image5 = $18,
+        quantity = $20
       WHERE main_asset_id = $19
     `;
     const values = [
@@ -555,8 +676,8 @@ app.put('/api/mainasset/:id', async (req, res) => {
       status,
       fiscal_year,
       date_received,
-      budget_limit,
-      averange_price,
+      budget_limit === '' || budget_limit == null ? 0 : budget_limit,
+      averange_price === '' || averange_price == null ? null : averange_price,
       budget_type,
       asset_type,
       location_use,
@@ -564,12 +685,13 @@ app.put('/api/mainasset/:id', async (req, res) => {
       usage,
       responsible_person,
       department_id,
-      image1,
-      image2,
-      image3,
-      image4,
-      image5,
-      main_asset_id,
+      image1 || null,
+      image2 || null,
+      image3 || null,
+      image4 || null,
+      image5 || null,
+      assetId,
+      quantity === '' || quantity == null ? null : parseInt(quantity, 10),
     ];
 
     // เรียกใช้คำสั่ง SQL
@@ -600,12 +722,25 @@ app.put('/api/mainasset/:id', async (req, res) => {
 // const upload = multer({ storage });
 
 app.post('/api/update-image', upload.single('image'), async (req, res) => {
-  const { index, asset_id } = req.body;
+  const { asset_id } = req.body;
+  const index = Number(req.body.index);
+
+  if (!req.file) {
+    return res.status(400).json({ error: 'กรุณาเลือกไฟล์รูปภาพ' });
+  }
+  // อนุญาตเฉพาะช่อง image1..image5 (ป้องกันการแทรกชื่อคอลัมน์)
+  if (!Number.isInteger(index) || index < 0 || index > 4) {
+    removeUploadedFiles(req);
+    return res.status(400).json({ error: 'ตำแหน่งรูปภาพไม่ถูกต้อง' });
+  }
+  if (!(await ensureAssetAccess(req, res, asset_id))) {
+    removeUploadedFiles(req);
+    return;
+  }
   const filename = req.file.filename;
 
   try {
-    // update mainasset.image1, image2, image3, etc.
-    const imageColumn = `image${parseInt(index) + 1}`;
+    const imageColumn = ['image1', 'image2', 'image3', 'image4', 'image5'][index];
     await pool.query(
       `UPDATE mainasset SET ${imageColumn} = $1 WHERE main_asset_id = $2`,
       [filename, asset_id]
@@ -621,6 +756,7 @@ app.post('/api/update-image', upload.single('image'), async (req, res) => {
 //หน้า AddAsset เพิ่มพัสดุย่อย
 app.post('/api/subasset', async (req, res) => {
   const {
+    sub_asset_code,
     sub_asset_name,
     details,
     quantity,
@@ -631,6 +767,8 @@ app.post('/api/subasset', async (req, res) => {
     type_sub_asset,
     main_asset_id
   } = req.body;
+
+  if (!(await ensureAssetAccess(req, res, main_asset_id))) return;
 
   try {
     // แก้ไข SQL Query
@@ -644,9 +782,11 @@ app.post('/api/subasset', async (req, res) => {
         counting_unit, 
         main_asset_id, 
         note, 
-        type_sub_asset
+        type_sub_asset,
+        sub_asset_code
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING *
     `;
 
     const values = [
@@ -658,12 +798,13 @@ app.post('/api/subasset', async (req, res) => {
       counting_unit,
       main_asset_id,  // ตำแหน่งที่ถูกต้อง
       note, 
-      type_sub_asset
+      type_sub_asset,
+      sub_asset_code || null
     ];
 
-    await pool.query(query, values);
+    const result = await pool.query(query, values);
 
-    res.status(201).json({ message: 'SubAsset added successfully' });
+    res.status(201).json({ message: 'SubAsset added successfully', data: result.rows[0] });
   } catch (error) {
     console.error("Error adding sub asset:", error);
     res.status(500).json({ error: 'Error adding sub asset' });
@@ -671,20 +812,11 @@ app.post('/api/subasset', async (req, res) => {
 });
 
 
-// API สำหรับดึงข้อมูล SubAsset ทั้งหมด
-app.get('/api/subasset', async (req, res) => {
-  try {
-    const result = await pool.query('SELECT * FROM public."subasset"');
-    res.status(200).json(result.rows);
-  } catch (error) {
-    console.error("Error fetching sub assets:", error);
-    res.status(500).json({ error: 'Error fetching sub assets' });
-  }
-});
 
 // Express route
 app.get('/api/subasset/:mainAssetId', async (req, res) => {
   const mainAssetId = req.params.mainAssetId;
+  if (!(await ensureAssetAccess(req, res, mainAssetId))) return;
   try {
     const result = await pool.query(
       'SELECT * FROM subasset WHERE main_asset_id = $1',
@@ -698,8 +830,20 @@ app.get('/api/subasset/:mainAssetId', async (req, res) => {
 });
 
 // API สำหรับลบ SubAsset โดยใช้ sub_asset_id
+// หา main_asset_id ของพัสดุย่อย แล้วตรวจสิทธิ์ภาควิชา
+async function ensureSubAssetAccess(req, res, subId) {
+  const r = await pool.query('SELECT main_asset_id FROM subasset WHERE sub_asset_id = $1', [subId]);
+  if (r.rowCount === 0) {
+    res.status(404).json({ error: 'Sub asset not found' });
+    return false;
+  }
+  return ensureAssetAccess(req, res, r.rows[0].main_asset_id);
+}
+
 app.delete('/api/subasset/:id', async (req, res) => {
-  const { id } = req.params;
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: 'Invalid sub_asset_id' });
+  if (!(await ensureSubAssetAccess(req, res, id))) return;
   try {
     const result = await pool.query('DELETE FROM public."subasset" WHERE sub_asset_id = $1', [id]);
     if(result.rowCount === 0){
@@ -713,8 +857,13 @@ app.delete('/api/subasset/:id', async (req, res) => {
 });
 
 app.put('/api/subasset/:id', async (req, res) => {
-  const { id } = req.params;
-  const { sub_asset_name, details, quantity, unit_price, status, counting_unit, note, type_sub_asset, main_asset_id } = req.body;
+  const id = parseInt(req.params.id, 10);
+  const { sub_asset_code, sub_asset_name, details, quantity, unit_price, status, counting_unit, note, type_sub_asset, main_asset_id } = req.body;
+
+  if (!id) return res.status(400).json({ error: 'Invalid sub_asset_id' });
+  if (!(await ensureSubAssetAccess(req, res, id))) return;
+  // ห้ามย้ายพัสดุย่อยไปอยู่ใต้ครุภัณฑ์ที่ไม่มีสิทธิ์
+  if (!(await ensureAssetAccess(req, res, main_asset_id))) return;
 
   try {
     const query = `
@@ -727,11 +876,12 @@ app.put('/api/subasset/:id', async (req, res) => {
           counting_unit = $6,
           note = $7,
           type_sub_asset = $8,
-          main_asset_id = $9
+          main_asset_id = $9,
+          sub_asset_code = $11
       WHERE sub_asset_id = $10
       RETURNING *;
     `;
-    const values = [sub_asset_name, details, quantity, unit_price, status, counting_unit, note, type_sub_asset, main_asset_id, id];
+    const values = [sub_asset_name, details, quantity, unit_price, status, counting_unit, note, type_sub_asset, main_asset_id, id, sub_asset_code || null];
     
     const result = await pool.query(query, values);
 
@@ -746,50 +896,6 @@ app.put('/api/subasset/:id', async (req, res) => {
   }
 });
 
-app.put('/api/subasset-edit/:id', async (req, res) => {
-  const { id } = req.params; // รับค่า id จาก URL params
-  const { sub_asset_name, details, quantity, unit_price, status, counting_unit, note, type_sub_asset, main_asset_id } = req.body;
-
-  // ตรวจสอบว่า id เป็นตัวเลขหรือไม่
-  if (isNaN(id) || parseInt(id) <= 0) {
-    return res.status(400).json({ error: 'Invalid sub_asset_id' }); // ส่งกลับ error หาก id ไม่เป็นตัวเลข
-  }
-
-  // ตรวจสอบข้อมูลที่ได้รับจาก request body
-  if (!sub_asset_name || !details || !quantity || !unit_price || !status || !counting_unit || !note || !type_sub_asset || !main_asset_id) {
-    return res.status(400).json({ error: 'All fields must be provided' }); // ส่งกลับ error หากข้อมูลไม่ครบ
-  }
-
-  try {
-    const query = `
-      UPDATE public."subasset"
-      SET sub_asset_name = $1,
-          details = $2,
-          quantity = $3,
-          unit_price = $4,
-          status = $5,
-          counting_unit = $6,
-          note = $7,
-          type_sub_asset = $8,
-          main_asset_id = $9
-      WHERE sub_asset_id = $10
-      RETURNING *;
-    `;
-    const values = [sub_asset_name, details, quantity, unit_price, status, counting_unit, note, type_sub_asset, main_asset_id, id];
-    
-    const result = await pool.query(query, values);
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Sub asset not found' }); // หากไม่พบ subasset ให้ส่ง error
-    }
-
-    // ส่งกลับข้อมูล subasset ที่ถูกอัปเดต
-    res.status(200).json(result.rows[0]);
-  } catch (error) {
-    console.error("Error updating sub asset:", error);
-    res.status(500).json({ error: 'Error updating sub asset' }); // หากมีข้อผิดพลาดเกิดขึ้นใน server
-  }
-});
 
 
 
@@ -923,6 +1029,7 @@ app.put("/api/department/:id", async (req, res) => {
     );
 
     if (result.rowCount === 0) {
+      await client.query("ROLLBACK");
       return res.status(404).json({ error: "ไม่พบภาควิชาที่ต้องการอัปเดต" });
     }
 
@@ -952,13 +1059,35 @@ app.put("/api/department/:id", async (req, res) => {
 });
 
 app.delete("/api/department/:id", async (req, res) => {
-  const { id } = req.params;
+  const id = parseInt(req.params.id, 10);
+  if (!id) return res.status(400).json({ error: "รหัสภาควิชาไม่ถูกต้อง" });
+
+  // ฐานข้อมูลตั้ง ON DELETE RESTRICT: ลบได้เฉพาะภาควิชาที่ไม่มีข้อมูลผูกอยู่
+  // (หลักสูตรที่ยังไม่ถูกใช้กับครุภัณฑ์ใด ลบไปพร้อมภาควิชาได้ เพราะแก้ไขเป็นส่วนหนึ่งของภาควิชา)
+  const usage = await pool.query(`
+    SELECT
+      (SELECT COUNT(*) FROM users     WHERE department_id = $1)::int AS users,
+      (SELECT COUNT(*) FROM mainasset WHERE department_id = $1)::int AS assets,
+      (SELECT COUNT(*) FROM assetcurriculum ac
+         JOIN curriculum c ON c.curriculum_id = ac.curriculum_id
+        WHERE c.department_id = $1)::int AS used_curricula
+  `, [id]);
+  const u = usage.rows[0];
+  if (u.users || u.assets || u.used_curricula) {
+    const parts = [];
+    if (u.users) parts.push(`ผู้ใช้ ${u.users} คน`);
+    if (u.assets) parts.push(`ครุภัณฑ์ ${u.assets} รายการ`);
+    if (u.used_curricula) parts.push(`หลักสูตรที่ผูกกับครุภัณฑ์ ${u.used_curricula} รายการ`);
+    return res.status(409).json({
+      error: `ไม่สามารถลบได้ เนื่องจากยังมี${parts.join(", ")} อยู่ในภาควิชา/หน่วยงานนี้ กรุณาย้ายหรือลบข้อมูลเหล่านี้ก่อน`,
+    });
+  }
 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
 
-    // ✅ ลบภาควิชา (curriculum จะถูกลบอัตโนมัติ เพราะใช้ ON DELETE CASCADE)
+    await client.query(`DELETE FROM curriculum WHERE department_id = $1`, [id]);
     const result = await client.query(
       `DELETE FROM department WHERE department_id = $1 RETURNING *`, 
       [id]
@@ -975,6 +1104,9 @@ app.delete("/api/department/:id", async (req, res) => {
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Database error: ", error);
+    if (error.code === '23503') {
+      return res.status(409).json({ error: "ไม่สามารถลบได้ เนื่องจากยังมีข้อมูลอ้างอิงภาควิชา/หน่วยงานนี้อยู่" });
+    }
     res.status(500).json({ error: "เกิดข้อผิดพลาดในการลบข้อมูลภาควิชา" });
   } finally {
     client.release();
@@ -990,7 +1122,8 @@ app.get("/api/asset_type", async (req, res) => {
     const result = await pool.query("SELECT * FROM asset_type ORDER BY asset_type_id ASC");
     res.json(result.rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: "เกิดข้อผิดพลาดในระบบ" });
   }
 });
 
@@ -1003,7 +1136,8 @@ app.get("/api/asset_type", async (req, res) => {
 //     }
 //     res.json(result.rows[0]); // ส่งข้อมูลของประเภทสินทรัพย์ที่ตรงกับ id
 //   } catch (err) {
-//     res.status(500).json({ error: err.message });
+//     console.error(err);
+//     res.status(500).json({ error: "เกิดข้อผิดพลาดในระบบ" });
 //   }
 // });
 
@@ -1021,7 +1155,8 @@ app.post("/api/asset_type", async (req, res) => {
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: "เกิดข้อผิดพลาดในระบบ" });
   }
 });
 
@@ -1041,7 +1176,8 @@ app.put("/api/asset_type/:id", async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: "เกิดข้อผิดพลาดในระบบ" });
   }
 });
 
@@ -1061,50 +1197,79 @@ app.delete("/api/asset_type/:id", async (req, res) => {
 
     res.json({ message: "ลบประเภทสินทรัพย์สำเร็จ" });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: "เกิดข้อผิดพลาดในระบบ" });
   }
 });
 
 //****************************************************************************************************************** */
 // //เพิ่มข้อมูลผู้ใช้
 // Endpoint สำหรับเพิ่มผู้ใช้ใหม่
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 app.post("/api/users", async (req, res) => {
-  const {  user_name, user_email, department_id, role } = req.body; // รับ role_name จาก body
+  const user_name = String(req.body.user_name || '').trim();
+  // เก็บอีเมลเป็นตัวพิมพ์เล็กไม่มีช่องว่าง เพื่อให้ล็อกอินผ่าน LDAP ตรงกันเสมอ
+  const user_email = String(req.body.user_email || '').trim().toLowerCase();
+  const department_id = parseInt(req.body.department_id, 10);
+  const role = req.body.role;
+
+  if (!user_name) return res.status(400).json({ error: "กรุณากรอกชื่อผู้ใช้งาน" });
+  if (!EMAIL_RE.test(user_email)) return res.status(400).json({ error: "รูปแบบอีเมลไม่ถูกต้อง" });
+  if (!department_id) return res.status(400).json({ error: "กรุณาเลือกภาควิชา/หน่วยงาน" });
+  if (!role || role === "choose") return res.status(400).json({ error: "กรุณาเลือกบทบาท" });
+
+  const client = await pool.connect();
   try {
-    // ตรวจสอบว่า role มีค่าเป็น 'choose' หรือไม่
-    if (role === "choose") {
-      return res.status(400).json({ error: "กรุณาเลือกบทบาท" });
+    const roleResult = await client.query('SELECT role_id FROM role WHERE role_name = $1', [role]);
+    if (roleResult.rowCount === 0) {
+      return res.status(400).json({ error: "ไม่พบบทบาทที่เลือก" });
     }
-
-    // ดึงข้อมูล role_id จาก role_name
-    const roleResult = await pool.query(`
-      SELECT role_id FROM role WHERE role_name = $1
-    `, [role]);
-
-    if (roleResult.rows.length === 0) {
-      return res.status(400).json({ error: "Invalid role name" });
-    }
-
     const roleId = roleResult.rows[0].role_id;
+    if (req.user.role === ROLES.FACULTY_STAFF && String(roleId) === ROLES.ADMIN) {
+      return res.status(403).json({ error: "เจ้าหน้าที่ประจำคณะไม่สามารถกำหนดบทบาทแอดมินได้" });
+    }
 
-    // เพิ่มข้อมูลผู้ใช้ใหม่
-    const userResult = await pool.query(`
-      INSERT INTO "users" ( user_name, user_email, department_id, role_id)
-      VALUES ($1, $2, $3, $4 ) RETURNING user_id
-    `, [user_name, user_email, department_id, roleId]);
+    const deptResult = await client.query('SELECT 1 FROM department WHERE department_id = $1', [department_id]);
+    if (deptResult.rowCount === 0) {
+      return res.status(400).json({ error: "ไม่พบภาควิชา/หน่วยงานที่เลือก" });
+    }
 
+    const dup = await client.query(
+      'SELECT 1 FROM users WHERE LOWER(TRIM(user_email)) = $1', [user_email]
+    );
+    if (dup.rowCount > 0) {
+      return res.status(409).json({ error: `อีเมล ${user_email} มีอยู่ในระบบแล้ว` });
+    }
+
+    await client.query('BEGIN');
+    const userResult = await client.query(
+      `INSERT INTO users (user_name, user_email, department_id, role_id)
+       VALUES ($1, $2, $3, $4) RETURNING user_id`,
+      [user_name, user_email, department_id, roleId]
+    );
     const userId = userResult.rows[0].user_id;
+    await client.query('INSERT INTO userrole (user_id, role_id) VALUES ($1, $2)', [userId, roleId]);
+    await client.query('COMMIT');
 
-    // เพิ่มบทบาทให้กับผู้ใช้
-    await pool.query(`
-      INSERT INTO userrole (user_id, role_id)
-      VALUES ($1, $2)
-    `, [userId, roleId]);
+    const created = await client.query(`
+      SELECT u.user_id, u.user_name, u.user_email, u.department_id, d.department_name, u.role_id, r.role_name
+      FROM users u
+      LEFT JOIN department d ON u.department_id = d.department_id
+      LEFT JOIN role r ON u.role_id = r.role_id
+      WHERE u.user_id = $1
+    `, [userId]);
 
-    res.status(201).json({ message: "User created successfully" });
+    res.status(201).json({ message: "User created successfully", userId, user: created.rows[0] });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error("Error creating user:", err);
-    res.status(500).json({ error: "Failed to create user" });
+    if (err.code === '23505') {
+      return res.status(409).json({ error: `อีเมล ${user_email} มีอยู่ในระบบแล้ว` });
+    }
+    res.status(500).json({ error: "ไม่สามารถเพิ่มผู้ใช้ได้" });
+  } finally {
+    client.release();
   }
 });
 
@@ -1117,7 +1282,9 @@ app.get("/api/users", async (req, res) => {
         u.user_id,
         u.user_name, 
         u.user_email, 
+        u.department_id,
         d.department_name, 
+        u.role_id,
         r.role_name 
       FROM "users" u
       LEFT JOIN department d ON u.department_id = d.department_id
@@ -1136,37 +1303,7 @@ app.get("/api/users", async (req, res) => {
 
 //************************************** */
 // ดึง user รายบุคคล
-app.get('/api/users/:id', async (req, res) => {
-  const { id } = req.params;
-  try {
-    const result = await pool.query('SELECT * FROM users WHERE user_id = $1', [id]);
-    res.json(result.rows[0]);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Error fetching user' });
-  }
-});
 
-app.get('/api/users/by-department/:departmentId', async (req, res) => {
-  const { departmentId } = req.params;
-
-  console.log('Received departmentId:', departmentId);
-
-  if (!departmentId || isNaN(departmentId)) {
-    return res.status(400).json({ message: 'Invalid or missing departmentId' });
-  }
-
-  try {
-    const query = 'SELECT user_id, user_name FROM users WHERE department_id = $1';
-    const values = [parseInt(departmentId)];
-
-    const result = await pool.query(query, values);
-    res.json(result.rows);  // ส่งข้อมูลผู้ใช้ใน department
-  } catch (error) {
-    console.error('Database query error:', error);
-    res.status(500).json({ message: 'Error fetching department users' });
-  }
-});
 
 
 //*************************************** */
@@ -1174,12 +1311,26 @@ app.get('/api/users/by-department/:departmentId', async (req, res) => {
 
 // API สำหรับลบข้อมูลผู้ใช้
 app.delete('/api/users/:id', async (req, res) => {
-  const { id } = req.params;  // แปลง id เป็น integer
+  const id = parseInt(req.params.id, 10);
+  if (!id) {
+    return res.status(400).json({ message: 'รหัสผู้ใช้ไม่ถูกต้อง' });
+  }
 
-  const client = await pool.connect();
+  if (String(id) === String(req.user.id)) {
+    return res.status(403).json({ message: 'ไม่สามารถลบบัญชีของตนเองได้' });
+  }
+
   try {
-    // ลบข้อมูลผู้ใช้จากฐานข้อมูลโดยใช้ user_id
-    const result = await client.query('DELETE FROM users WHERE user_id = $1 RETURNING *', [id]);
+    if (req.user.role === ROLES.FACULTY_STAFF) {
+      const t = await pool.query('SELECT role_id FROM users WHERE user_id = $1', [id]);
+      if (t.rowCount && String(t.rows[0].role_id) === ROLES.ADMIN) {
+        return res.status(403).json({ message: 'เจ้าหน้าที่ประจำคณะไม่สามารถลบผู้ใช้ที่เป็นแอดมินได้' });
+      }
+    }
+
+    // ลบข้อมูลผู้ใช้ (userrole ถูกลบตามด้วย ON DELETE CASCADE)
+    // ใช้ pool.query เพื่อคืน connection ทุกครั้ง (เดิม connection ไม่ถูกคืน ทำให้ระบบค้างหลังลบ 10 ครั้ง)
+    const result = await pool.query('DELETE FROM users WHERE user_id = $1 RETURNING user_id', [id]);
     
     if (result.rowCount === 0) {
       return res.status(404).json({ message: 'ไม่พบผู้ใช้ที่ต้องการลบ' });
@@ -1195,9 +1346,12 @@ app.delete('/api/users/:id', async (req, res) => {
 
 
 app.put('/api/users/:id/role', async (req, res) => {
-  const { id } = req.params;
-  const { role_id } = req.body;
+  const id = parseInt(req.params.id, 10);
+  const role_id = parseInt(req.body.role_id, 10);
 
+  if (!id) {
+    return res.status(400).json({ message: 'รหัสผู้ใช้ไม่ถูกต้อง' });
+  }
   if (!role_id) {
     return res.status(400).json({ message: 'กรุณาระบุ role_id' });
   }
@@ -1205,10 +1359,24 @@ app.put('/api/users/:id/role', async (req, res) => {
   const client = await pool.connect();
 
   try {
-    const userResult = await client.query('SELECT * FROM users WHERE user_id = $1', [id]);
+    const userResult = await client.query('SELECT user_id, role_id FROM users WHERE user_id = $1', [id]);
 
     if (userResult.rowCount === 0) {
       return res.status(404).json({ message: 'ไม่พบผู้ใช้ที่ต้องการแก้ไข' });
+    }
+
+    const roleExists = await client.query('SELECT 1 FROM role WHERE role_id = $1', [role_id]);
+    if (roleExists.rowCount === 0) {
+      return res.status(400).json({ message: 'ไม่พบบทบาทที่เลือก' });
+    }
+
+    const target = userResult.rows[0];
+    if (String(target.user_id) === String(req.user.id)) {
+      return res.status(403).json({ message: 'ไม่สามารถเปลี่ยนบทบาทของตนเองได้' });
+    }
+    if (req.user.role === ROLES.FACULTY_STAFF &&
+        (String(role_id) === ROLES.ADMIN || String(target.role_id) === ROLES.ADMIN)) {
+      return res.status(403).json({ message: 'เจ้าหน้าที่ประจำคณะไม่สามารถกำหนดหรือแก้ไขบทบาทแอดมินได้' });
     }
 
     const updateQuery = 'UPDATE users SET role_id = $1 WHERE user_id = $2 RETURNING user_id, role_id';
@@ -1242,11 +1410,54 @@ app.get('/api/role', async (req, res) => {
 //***********************Login************************* */
 
 //const ldapAuth = new LdapAuth('10.252.92.100', 389, 'dc=kmitl,dc=ac,dc=th'); 
-app.post('/api/login', async (req, res) => {
-  const ldapAuth = new LdapAuth('10.252.92.100', 389, 'dc=kmitl,dc=ac,dc=th'); 
+// โหมด local: ไม่ต่อ LDAP ใช้อีเมลที่มีอยู่ในตาราง users ล็อกอินได้เลย
+async function localLogin(req, res) {
   const { username, password } = req.body;
 
-  if (!username || !password) {
+  if (!username || typeof password !== 'string' || !password.trim()) {
+    return res.status(400).json({ message: 'Username and password are required' });
+  }
+  if (config.localLoginPassword && password !== config.localLoginPassword) {
+    return res.status(401).json({ message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง (local mode)' });
+  }
+
+  try {
+    const result = await pool.query(
+      'SELECT user_id, user_name, department_id, role_id FROM users WHERE LOWER(TRIM(user_email)) = LOWER(TRIM($1)) ORDER BY user_id LIMIT 1',
+      [username.trim()]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(403).json({ message: 'ไม่พบอีเมลนี้ในตาราง users (local mode)' });
+    }
+
+    const dbUser = result.rows[0];
+    console.log(`[local mode] login as ${username} (role ${dbUser.role_id})`);
+    res.json({
+      token: signToken(dbUser),
+      roleId: dbUser.role_id,
+      user_name: dbUser.user_name,
+      department_id: dbUser.department_id
+    });
+  } catch (error) {
+    console.error('Error:', error);
+    res.status(500).json({ message: 'เกิดข้อผิดพลาดในระบบ' });
+  }
+}
+
+app.get('/api/app-mode', (req, res) => {
+  res.json({ mode: config.APP_MODE });
+});
+
+app.post('/api/login', async (req, res) => {
+  if (config.isLocal) {
+    return localLogin(req, res);
+  }
+
+  const ldapAuth = new LdapAuth(config.ldap.host, config.ldap.port, config.ldap.baseDn); 
+  const { username, password } = req.body;
+
+  if (!username || typeof password !== 'string' || !password.trim()) {
     return res.status(400).json({ message: 'Username and password are required' });
   }
 
@@ -1255,11 +1466,11 @@ app.post('/api/login', async (req, res) => {
 
     if (isAuthenticated) {
       const userInfo = await ldapAuth.getUserInfo(username);
-      console.log('User Info:', userInfo);
 
       // ตรวจสอบสิทธิ์ในฐานข้อมูล โดยใช้ email จาก LDAP
       const result = await pool.query(
-        'SELECT user_id, user_name, department_id, role_id FROM users WHERE user_email = $1',
+        `SELECT user_id, user_name, department_id, role_id FROM users
+         WHERE LOWER(TRIM(user_email)) = LOWER(TRIM($1)) ORDER BY user_id LIMIT 1`,
         [userInfo.mail]
       );
 
@@ -1269,7 +1480,7 @@ app.post('/api/login', async (req, res) => {
 
       const dbUser = result.rows[0];
 
-      const token = 'fake-token-for-dev'; // เปลี่ยนเป็น JWT ภายหลัง
+      const token = signToken(dbUser);
 
       res.json({
         token: token,
@@ -1285,7 +1496,7 @@ app.post('/api/login', async (req, res) => {
   } catch (error) {
     console.error('Error:', error);
     res.status(500).json({
-      message: error.message || 'เกิดข้อผิดพลาดในระบบ'
+      message: 'เกิดข้อผิดพลาดในการเข้าสู่ระบบ'
     });
   }
   finally
@@ -1406,89 +1617,112 @@ app.post('/api/login', async (req, res) => {
 //     // 🔹 ห่อข้อมูลที่ส่งกลับด้วย `departmentDetails`
 //     res.json({ departmentDetails: result.rows });
 //   } catch (err) {
-//     res.status(500).json({ error: err.message });
+//     console.error(err);
+//     res.status(500).json({ error: "เกิดข้อผิดพลาดในระบบ" });
 //   }
 // });
 
 
 //************************************************Home***************************************************************** */
 
+// แหล่งเงินที่แสดงในตัวกรองหน้าแรกเสมอ (รวมกับค่าที่มีอยู่จริงในฐานข้อมูล)
+const DEFAULT_FUND_TYPES = ['เงินงบประมาณ', 'เงินรายได้', 'เงินสะสมคลัง', 'เงินคงคลัง'];
+const DEFAULT_ASSET_STATUSES = ['ปกติ', 'ส่งซ่อม', 'ชำรุด', 'บริจาค/โอน', 'รับโอน', 'จำหน่าย'];
+
+const uniqueMerge = (base, extra) => {
+  const out = [...base];
+  extra.forEach((v) => {
+    if (v !== null && v !== undefined && v !== '' && !out.includes(v)) out.push(v);
+  });
+  return out;
+};
+
 app.get('/api/getData', async (req, res) => {
   try {
-    // ดึงรายชื่อภาควิชา
-    const departmentResult = await pool.query(`SELECT department_name FROM department`);
-    const departments = departmentResult.rows.map(row => row.department_name);
+    const departmentResult = await pool.query(
+      'SELECT department_id, department_name FROM department ORDER BY department_id'
+    );
+    const departmentList = departmentResult.rows;
+    const departments = departmentList.map((row) => row.department_name);
 
-    // ดึงปีงบประมาณ
-    const yearResult = await pool.query(`SELECT DISTINCT fiscal_year FROM mainasset ORDER BY fiscal_year`);
-    const years = yearResult.rows.map(row => row.fiscal_year.toString());
+    // รายการครุภัณฑ์ทั้งหมด (หน้าเว็บใช้กรองและสร้างกราฟ)
+    const assetResult = await pool.query(`
+      SELECT ma.main_asset_id, ma.department_id, d.department_name,
+             ma.budget_type, ma.fiscal_year, ma.status, ma.budget_limit
+      FROM mainasset ma
+      JOIN department d ON ma.department_id = d.department_id
+      WHERE ($1::int IS NULL OR ma.department_id = $1::int)  -- เจ้าหน้าที่ภาควิชา: เฉพาะภาควิชาตนเอง
+      ORDER BY ma.fiscal_year
+    `, [scopedDepartment(req.user)]);
+    const assets = assetResult.rows.map((row) => ({
+      ...row,
+      status: row.status && row.status.trim() ? row.status : 'ไม่ระบุ',
+      fiscal_year: row.fiscal_year != null ? String(row.fiscal_year) : '',
+      budget_limit: Number(row.budget_limit) || 0,
+    }));
 
-    // ดึงประเภทเงิน
-    const fundTypesResult = await pool.query(`SELECT DISTINCT budget_type FROM mainasset`);
-    const fundTypes = fundTypesResult.rows.map(row => row.budget_type);
+    const years = Array.from(new Set(assets.map((a) => a.fiscal_year))).filter(Boolean).sort();
+    const fundTypes = uniqueMerge(DEFAULT_FUND_TYPES, assets.map((a) => a.budget_type));
+    const assetStatuses = uniqueMerge(DEFAULT_ASSET_STATUSES, assets.map((a) => a.status));
 
-    // ดึงข้อมูลงบประมาณรายภาควิชา
+    // โครงสร้างเดิม (เผื่อมีส่วนอื่นใช้งานอยู่)
     const departmentDetails = {};
-    for (const departmentName of departments) {
-      departmentDetails[departmentName] = {};
+    departments.forEach((dept) => {
+      departmentDetails[dept] = {};
+      fundTypes.forEach((fund) => {
+        departmentDetails[dept][fund] = {};
+        years.forEach((year) => {
+          departmentDetails[dept][fund][year] = assets
+            .filter((a) => a.department_name === dept && a.budget_type === fund && a.fiscal_year === year)
+            .map((a) => a.budget_limit);
+        });
+      });
+    });
 
-      for (const fundType of fundTypes) {
-        departmentDetails[departmentName][fundType] = {};
-
-        for (const year of years) {
-          const assetsResult = await pool.query(
-            `
-            SELECT budget_limit
-            FROM mainasset ma
-            JOIN department d ON ma.department_id = d.department_id
-            WHERE d.department_name = $1 AND ma.budget_type = $2 AND ma.fiscal_year = $3
-            `,
-            [departmentName, fundType, year]
-          );
-
-          // สร้าง array ที่มีเฉพาะ budget_limit
-          const budgetArray = assetsResult.rows.map(row => Number(row.budget_limit));
-
-          departmentDetails[departmentName][fundType][year] = budgetArray;
-        }
-      }
-    }
-
-    // ดึง status ทั้งหมด
-    const assetStatusResult = await pool.query(`SELECT DISTINCT status FROM mainasset`);
-    const assetStatuses = assetStatusResult.rows.map(row => row.status);
-
-    // สรุป status รายภาควิชา
     const statusSummaryByDepartment = {};
-    for (const status of assetStatuses) {
+    assetStatuses.forEach((status) => {
       statusSummaryByDepartment[status] = {};
-      for (const departmentName of departments) {
-        const countResult = await pool.query(
-          `
-          SELECT COUNT(*) FROM mainasset ma
-          JOIN department d ON ma.department_id = d.department_id
-          WHERE ma.status = $1 AND d.department_name = $2
-          `,
-          [status, departmentName]
-        );
-        statusSummaryByDepartment[status][departmentName] = Number(countResult.rows[0].count);
-      }
-    }
+      departments.forEach((dept) => {
+        statusSummaryByDepartment[status][dept] = assets.filter(
+          (a) => a.status === status && a.department_name === dept
+        ).length;
+      });
+    });
 
-    const data = {
+    res.json({
       departments,
+      departmentList,
       fundTypes,
       years,
-      departmentDetails,
       assetStatuses,
-      statusSummaryByDepartment
-    };
-
-    res.json(data);
+      assets,
+      departmentDetails,
+      statusSummaryByDepartment,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).send('Server error');
   }
+});
+
+// เส้นทางที่ไม่มีอยู่
+app.use('/api', (req, res) => res.status(404).json({ error: 'ไม่พบเส้นทางที่ร้องขอ' }));
+
+// จัดการ error ที่หลุดมาจาก middleware (เช่น ไฟล์ใหญ่เกิน / ไม่ใช่รูปภาพ) ให้ตอบเป็น JSON ไม่เปิดเผยรายละเอียดภายใน
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'ไฟล์รูปภาพต้องไม่เกิน 5MB' : (err.field || err.message);
+    return res.status(400).json({ error: msg });
+  }
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'รูปแบบข้อมูล JSON ไม่ถูกต้อง' });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'ข้อมูลมีขนาดใหญ่เกินไป' });
+  }
+  console.error('Unhandled error:', err);
+  res.status(500).json({ error: 'เกิดข้อผิดพลาดในระบบ' });
 });
 
 app.listen(PORT, () => {
@@ -1497,6 +1731,5 @@ app.listen(PORT, () => {
 
 // ปิด LDAP Connection เมื่อเซิร์ฟเวอร์หยุดทำงาน
 process.on('SIGTERM', () => {
-  ldapAuth.close();
-  process.exit(0);
+  pool.end().finally(() => process.exit(0));
 });
