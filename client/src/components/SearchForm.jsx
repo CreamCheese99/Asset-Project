@@ -1,12 +1,22 @@
 import React, { useState, useEffect } from "react";
 import { FaTable } from "react-icons/fa";
 import API from "../API";
+import {
+  DEPARTMENT_LABEL,
+  CONDITION_LABEL,
+  CONDITION_OPTIONS,
+  BUDGET_TYPE_OPTIONS,
+  isDepartmentStaff,
+} from "../constants/options";
 
 const SearchForm = ({ onFilter }) => {
+  // เจ้าหน้าที่ภาควิชา: ล็อกภาควิชาเป็นของตนเอง
+  const lockedDepartmentId = isDepartmentStaff() ? localStorage.getItem("departmentId") || "" : "";
+
   const [filters, setFilters] = useState({
     main_asset_id: "",
-    department_id: "",
-    usage: "",
+    department_id: lockedDepartmentId,
+    status: "",
     asset_type: "",
     fiscal_year: "",
     budget_type: "",
@@ -72,8 +82,8 @@ const SearchForm = ({ onFilter }) => {
   const handleSearch = () => {
     const formattedFilters = {
       main_asset_id: filters.main_asset_id.trim(),
-      department_id: filters.department_id, 
-      usage: filters.usage,
+      department_id: lockedDepartmentId || filters.department_id,
+      status: filters.status,
       asset_type: filters.asset_type,
       fiscal_year: filters.fiscal_year,
       budget_type: filters.budget_type,
@@ -111,15 +121,18 @@ const SearchForm = ({ onFilter }) => {
     
             {/* ภาควิชา */}
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">ภาควิชา</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">{DEPARTMENT_LABEL}</label>
               <select
                 name="department_id"
                 value={filters.department_id}
                 onChange={handleChange}
+                disabled={!!lockedDepartmentId}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
-                {department.map((dept) => (
+                {department
+                  .filter((dept) => !lockedDepartmentId || String(dept.department_id) === String(lockedDepartmentId))
+                  .map((dept) => (
                   <option key={dept.department_id} value={dept.department_id}>{dept.department_name}</option>
                 ))}
               </select>
@@ -141,22 +154,19 @@ const SearchForm = ({ onFilter }) => {
               </select>
             </div>
 
-             {/* สภาพการครุภัณฑ์ */}
+             {/* สภาพการใช้งานครุภัณฑ์ */}
              <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">สภาพการครุภัณฑ์</label>
+              <label className="block text-sm font-semibold text-gray-700 mb-2">{CONDITION_LABEL}</label>
               <select
-                name="usage"
-                value={filters.usage}
+                name="status"
+                value={filters.status}
                 onChange={handleChange}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
-                <option value="ใช้งาน">ใช้งาน</option>
-                <option value="ซ่อม">ซ่อม</option>
-                <option value="ชำรุด">ชำรุด</option>
-                <option value="บริจาค/โอน">บริจาค/โอน</option>
-                <option value="รับโอน">รับโอน</option>
-                <option value="จำหน่าย">จำหน่าย</option>
+                {CONDITION_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
               </select>
             </div>
     
@@ -170,10 +180,9 @@ const SearchForm = ({ onFilter }) => {
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
-                <option value="เงินรายได้">เงินรายได้</option>
-                <option value="เงินงบประมาณ">เงินงบประมาณ</option>
-                <option value="เงินสะสมคลัง">เงินสะสมคลัง</option>
-                <option value="เงินกันเหลือบปี">เงินกันเหลือบปี</option>
+                {BUDGET_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
               </select>
             </div>
       </div>

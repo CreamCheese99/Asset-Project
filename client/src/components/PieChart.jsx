@@ -5,7 +5,7 @@ import { Chart as ChartJS, ArcElement, Tooltip, Legend, Title } from "chart.js";
 // ลงทะเบียนประเภทกราฟที่ต้องการ
 ChartJS.register(ArcElement, Tooltip, Legend, Title);
 
-const PieChart = ({ data, title, isStatusSummary = false }) => {
+const PieChart = ({ data, title, isStatusSummary = false, onSliceClick }) => {
   const [chartData, setChartData] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
   const chartRef = useRef(null);
@@ -32,6 +32,17 @@ const PieChart = ({ data, title, isStatusSummary = false }) => {
   const options = {
     responsive: true,
     maintainAspectRatio: false,
+    // คลิกที่ส่วนของกราฟเพื่อกรองข้อมูลตามรายการนั้น
+    onClick: (event, elements, chart) => {
+      if (!onSliceClick || !elements.length) return;
+      const index = elements[0].index;
+      onSliceClick(chart.data.labels[index]);
+    },
+    onHover: (event, elements) => {
+      if (event?.native?.target) {
+        event.native.target.style.cursor = onSliceClick && elements.length ? "pointer" : "default";
+      }
+    },
     plugins: {
       legend: {
         position: isStatusSummary ? 'right' : 'right',

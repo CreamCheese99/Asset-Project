@@ -1,5 +1,9 @@
 const ldap = require('ldapjs');
 
+// ป้องกัน LDAP injection: escape อักขระพิเศษในค่า filter ตาม RFC 4515 ( * ( ) \ NUL )
+const escapeFilterValue = (value) =>
+  String(value).replace(/[\\*()\0]/g, (c) => '\\' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+
 class LdapAuth {
   constructor(host, port, baseDn) {
     this.ldapHost = host;
@@ -42,7 +46,7 @@ class LdapAuth {
       return new Promise((resolve, reject) => {
         const searchOptions = {
           scope: 'sub',
-          filter: `(mail=${username})`
+          filter: `(mail=${escapeFilterValue(String(username).trim())})`
         };
 
         this.ldapClient.search(this.ldapBaseDn, searchOptions, (err, res) => {
@@ -55,8 +59,6 @@ class LdapAuth {
             const userDn = entry.objectName || entry.dn;
             const user = entry.pojo || entry.toObject();
 
-            console.log("Found DN:", userDn);
-            console.log("User object from LDAP:", user);
 
             const client = ldap.createClient({
               url: `ldap://${this.ldapHost}:${this.ldapPort}`
@@ -102,7 +104,7 @@ class LdapAuth {
       return new Promise((resolve, reject) => {
         const searchOptions = {
           scope: 'sub',
-          filter: `(mail=${username})`
+          filter: `(mail=${escapeFilterValue(String(username).trim())})`
         };
 
         this.ldapClient.search(this.ldapBaseDn, searchOptions, (err, res) => {
@@ -130,7 +132,6 @@ class LdapAuth {
               dn: entry.dn
             };
 
-            console.log("LDAP User Info:", userData);
           });
 
           res.on('error', (err) => {
@@ -138,7 +139,6 @@ class LdapAuth {
           });
 
           res.on('end', () => {
-            console.log("User Data:", userData);
             resolve(userData);
           });
         });

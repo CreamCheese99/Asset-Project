@@ -6,6 +6,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import THSarabunNew from "./fonts/THSarabunNew-normal";
 import { logoImage } from "../image/logoBase64";
+import { formatMoney } from "../utils/format";
+import { ROLE_DEPARTMENT_STAFF } from "../constants/options";
 
 const DataTable = ({ data, filteredData, handleDelete }) => {
   const [sortOrder, setSortOrder] = useState("asc");
@@ -22,7 +24,8 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
     setRoleId(userRoleId);
     setUserName(userUserName);
 
-    if (userDeptId && userRoleId !== "3") {
+    // ชื่อภาควิชาใช้เป็นหัวรายงาน PDF ของเจ้าหน้าที่ภาควิชา
+    if (userDeptId && userRoleId === ROLE_DEPARTMENT_STAFF) {
       API
         .get(`/department`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -52,11 +55,14 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
           ? item.responsible_person.trim() === userName.trim()
           : false
       );
-    } else if (roleId !== "3" && departmentName) {
+    } else if (roleId === ROLE_DEPARTMENT_STAFF) {
+      // เจ้าหน้าที่ภาควิชา: เห็นเฉพาะข้อมูลของภาควิชาตนเอง
+      const userDeptId = localStorage.getItem("departmentId")?.trim();
       displayData = displayData.filter(
-        (item) => item.department_name === departmentName
+        (item) => String(item.department_id) === String(userDeptId)
       );
     }
+    // บทบาทอื่น (เช่น เจ้าหน้าที่ประจำคณะ) เห็นทุกภาควิชา
 
     setDepartmentData(displayData);
   }, [data, filteredData, departmentName, roleId, userName]);
@@ -96,7 +102,7 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
         item.sub_asset_name || "-",
         item.details || "-",
         item.quantity || "-",
-        item.unit_price || "-",
+        item.unit_price != null ? formatMoney(item.unit_price) : "-",
         item.counting_unit || "-",
         item.status || "-",
         item.type_sub_asset || "-",
@@ -222,7 +228,7 @@ const exportPDFAllRow = () => {
     item.department_name || "-",
     item.asset_type || "-",
     item.responsible_person || "-",
-    item.subamount || 0,
+    item.quantity ?? "-",
     item.budget_type || "-",
     item.fiscal_year || "-",
     item.status || "-",
@@ -253,13 +259,13 @@ const exportPDFAllRow = () => {
     head: [[
             "รหัสทรัพย์สิน",
             "ชื่อทรัพย์สิน",
-            "ภาควิชา",
+            "ภาควิชา/หน่วยงาน",
             "ประเภทสินทรัพย์",
             "ผู้รับผิดชอบ",
             "จำนวน",
             "ประเภทเงิน",
             "ปีงบประมาณ",
-            "สภาพการครุภัณฑ์",
+            "สภาพฯ",
           ]],
           body: tableData,
           styles: {
@@ -316,7 +322,7 @@ const exportPDFAllRow = () => {
               <th className="border px-4 py-2">รหัสทรัพย์สิน</th>
               <th className="border px-4 py-2 hidden lg:table-cell">ชื่อทรัพย์สิน</th>
              {/* <th className="border px-4 py-2">รหัสภาควิชา</th> */}
-              <th className="border px-4 py-2">ภาควิชา</th>
+              <th className="border px-4 py-2">ภาควิชา/หน่วยงาน</th>
               <th className="border px-4 py-2">ประเภทสินทรัพย์</th>
               <th className="border px-4 py-2">ผู้รับผิดชอบ</th>
               <th className="border px-4 py-2">จำนวน</th>
@@ -329,7 +335,7 @@ const exportPDFAllRow = () => {
                   <FaSortDown className="ml-2" />
                 )}
               </th>
-              <th className="border px-4 py-2">สภาพการครุภัณฑ์</th>
+              <th className="border px-4 py-2" title="สภาพการใช้งานครุภัณฑ์">สภาพฯ</th>
               <th className="border px-4 py-2">จัดการ</th>
             </tr>
           </thead>
@@ -349,7 +355,7 @@ const exportPDFAllRow = () => {
                   <td className="border px-4 py-2">{item.department_name || "-"}</td>
                   <td className="border px-4 py-2">{item.asset_type || "-"}</td>
                   <td className="border px-4 py-2">{item.responsible_person || "-"}</td>
-                  <td className="border px-4 py-2">{item.subamount || 0}</td>
+                  <td className="border px-4 py-2">{item.quantity ?? "-"}</td>
                   <td className="border px-4 py-2">{item.budget_type || "-"}</td>
                   <td className="border px-4 py-2">{item.fiscal_year || "-"}</td>
                   <td className="border px-4 py-2">{item.status}</td>

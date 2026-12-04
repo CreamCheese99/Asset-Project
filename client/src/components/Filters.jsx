@@ -1,98 +1,126 @@
 import { useState, useEffect, useRef } from "react";
-import API from "../API";
 
-const DropdownPopup = ({ label, items, selectedItems, onSelectAll, onItemChange, selectAllChecked }) => {
+const labelStyle = { fontWeight: "bold", whiteSpace: "nowrap", fontSize: "14px" };
+
+const toList = (csv) => (csv ? csv.split(",").filter(Boolean) : []);
+
+const DropdownPopup = ({ label, items, selectedItems, onChange, width = 170, disabled = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef();
 
-  // เมื่อคลิกที่ไหนก็ปิด dropdown
+  // คลิกที่อื่นเพื่อปิด dropdown
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
       }
     };
-    
     document.addEventListener("click", handleClickOutside);
     return () => document.removeEventListener("click", handleClickOutside);
   }, []);
 
-  return (
-    <div ref={dropdownRef} style={{ position: "relative", fontSize: "14px" }}>
-      <label style={{ fontWeight: "bold", marginRight: "10px" }}>{label}</label>
-      <div
-        onClick={() => setIsOpen(!isOpen)}
-        style={{
-          padding: "8px 12px",
-          backgroundColor: "#fff",
-          borderRadius: "8px",
-          boxShadow: "0 2px 6px rgba(0,0,0,0.1)",
-          cursor: "pointer",
-          fontSize: "14px",
-          border: "1px solid #ddd",
-          width: "150px",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center"
-        }}
-      >
-        {selectedItems.length > 0 ? `${selectedItems.length} รายการที่เลือก` : "เลือก..."}
-        <span style={{ fontSize: "16px" }}>▼</span>
-      </div>
+  const allSelected = items.length > 0 && items.every((i) => selectedItems.includes(i));
 
-      {isOpen && (
+  const toggleItem = (item) => {
+    const updated = selectedItems.includes(item)
+      ? selectedItems.filter((i) => i !== item)
+      : [...selectedItems, item];
+    onChange(updated);
+  };
+
+  const summary =
+    selectedItems.length === 0
+      ? "ทั้งหมด"
+      : selectedItems.length === 1
+      ? selectedItems[0]
+      : `${selectedItems.length} รายการที่เลือก`;
+
+  return (
+    <div ref={dropdownRef} style={{ position: "relative", fontSize: "14px", display: "flex", flexDirection: "column", gap: "6px" }}>
+      <label style={labelStyle}>{label}</label>
+      <div style={{ position: "relative" }}>
         <div
+          onClick={() => !disabled && setIsOpen(!isOpen)}
+          title={selectedItems.join(", ")}
           style={{
-            position: "absolute",
-            zIndex: 1000,
-            top: "100%",
-            left: 0,
-            width: "100%",
-            backgroundColor: "#fff",
+            padding: "8px 12px",
+            backgroundColor: disabled ? "#eee" : "#fff",
             borderRadius: "8px",
             boxShadow: "0 2px 6px rgba(0,0,0,0.1)",
-            maxHeight: "180px",
-            overflowY: "auto",
-            marginTop: "6px",
-            padding: "8px 0"
+            cursor: disabled ? "not-allowed" : "pointer",
+            fontSize: "14px",
+            border: "1px solid #ddd",
+            width: `${width}px`,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "8px",
           }}
         >
-          <label style={{ fontWeight: "bold", display: "flex", alignItems: "center", paddingLeft: "10px" }}>
-            <input
-              type="checkbox"
-              checked={selectAllChecked}
-              onChange={onSelectAll}
-              style={{ marginRight: "6px" }}
-            />
-            เลือกทั้งหมด
-          </label>
-          <hr style={{ margin: "0", borderColor: "#f0f0f0" }} />
-          {items.map((item) => (
-            <label
-              key={item}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                paddingLeft: "10px",
-                marginTop: "8px"
-              }}
-            >
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
+          {!disabled && <span style={{ fontSize: "12px" }}>▼</span>}
+        </div>
+
+        {isOpen && (
+          <div
+            style={{
+              position: "absolute",
+              zIndex: 1000,
+              top: "100%",
+              left: 0,
+              minWidth: "100%",
+              width: "max-content",
+              maxWidth: "90vw",
+              backgroundColor: "#fff",
+              borderRadius: "8px",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.15)",
+              maxHeight: "260px",
+              overflowY: "auto",
+              marginTop: "6px",
+              padding: "8px 0",
+            }}
+          >
+            <label style={{ fontWeight: "bold", display: "flex", alignItems: "center", padding: "0 12px" }}>
               <input
                 type="checkbox"
-                checked={selectedItems.includes(item)}
-                onChange={() => onItemChange(item)}
+                checked={allSelected}
+                onChange={() => onChange(allSelected ? [] : [...items])}
                 style={{ marginRight: "6px" }}
               />
-              {item}
+              เลือกทั้งหมด
             </label>
-          ))}
-        </div>
-      )}
+            <hr style={{ margin: "6px 0 0", borderColor: "#f0f0f0" }} />
+            {items.map((item) => (
+              <label
+                key={item}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  padding: "0 12px",
+                  marginTop: "8px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedItems.includes(item)}
+                  onChange={() => toggleItem(item)}
+                  style={{ marginRight: "6px" }}
+                />
+                {item}
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
 
 const Filters = ({
+  departments = [],
+  fundTypes = [],
+  assetStatuses = [],
   selectedDepartment,
   setSelectedDepartment,
   selectedAssetStatus,
@@ -101,141 +129,19 @@ const Filters = ({
   setSelectedFund,
   selectedYear,
   handleYearChange,
-  errorMessage,
+  onReset,
+  lockDepartment = false,
 }) => {
-  const [departments, setDepartments] = useState([]);
-  const [assetStatus, setAssetStatus] = useState([]);
-  const [fundTypes, setFundTypes] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [apiError, setApiError] = useState("");
-
-  const [selectAllFunds, setSelectAllFunds] = useState(false);
-  const [selectedFundsInternal, setSelectedFundsInternal] = useState([]);
-  const [selectAllDepts, setSelectAllDepts] = useState(false);
-  const [selectedDeptsInternal, setSelectedDeptsInternal] = useState([]);
-  const [selectAllAssets, setSelectAllAssets] = useState(false);
-  const [selectedAssetsInternal, setSelectedAssetsInternal] = useState([]);
-
-  const [selectedYearState, setSelectedYearState] = useState(selectedYear || "");
-
-  // เพิ่มฟังก์ชันเพื่อส่งค่าปีออกไปเมื่อมีการเปลี่ยนแปลงในช่อง input
-  const onYearInputChange = (e) => {
-    const value = e.target.value;
-    setSelectedYearState(value);
-    // ส่งค่าไปยัง parent component
-    handleYearChange(value);
-  };
-
-  const handleReset = () => {
-    setSelectedDeptsInternal([]);
-    setSelectedDepartment("");
-    setSelectAllDepts(false);
-
-    setSelectedAssetsInternal([]);
-    setSelectedAssetStatus("");
-    setSelectAllAssets(false);
-
-    setSelectedFundsInternal([]);
-    setSelectedFund("");
-    setSelectAllFunds(false);
-
-    setSelectedYearState(""); // รีเซ็ตค่า selectedYear ในคอมโพเนนต์
-    handleYearChange(""); // ส่งค่าว่างไปยัง parent component
-  };
-
-  // useEffect(() => {
-  //   const fetchData = async () => {
-  //     try {
-  //       const response = await fetch("http://localhost:5000/api/getData");
-  //       if (!response.ok) throw new Error("ไม่สามารถดึงข้อมูลได้");
-
-  //       const data = await response.json();
-  //       setDepartments(data.departments || []);
-  //       setFundTypes(data.fundTypes || []);
-  //       setAssetStatus(data.assetStatuses || []);
-  //       setLoading(false);
-  //     } catch (error) {
-  //       console.error("Error fetching filter data:", error);
-  //       setApiError("เกิดข้อผิดพลาดในการดึงข้อมูล");
-  //       setLoading(false);
-  //     }
-  //   };
-
-  //   fetchData();
-  // }, []);
-
-  
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        // ใช้ axios แทน fetch
-        const response = await API.get("/getData");
-       
-
-        // การจัดการข้อมูลเหมือนเดิม
-        setDepartments(response.data.departments || []);
-        setFundTypes(response.data.fundTypes || []);
-        setAssetStatus(response.data.assetStatuses || []);
-        setLoading(false);
-      } catch (error) {
-        console.error("Error fetching filter data:", error);
-        setApiError("เกิดข้อผิดพลาดในการดึงข้อมูล");
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, []);
-
+  const [yearInput, setYearInput] = useState(selectedYear || "");
 
   useEffect(() => {
-    if (selectedFund) {
-      const arr = selectedFund.split(",");
-      setSelectedFundsInternal(arr);
-      setSelectAllFunds(arr.length === fundTypes.length);
-    } else {
-      setSelectedFundsInternal([]);
-      setSelectAllFunds(false);
-    }
-  }, [selectedFund, fundTypes]);
-
-  useEffect(() => {
-    if (selectedDepartment) {
-      const arr = selectedDepartment.split(",");
-      setSelectedDeptsInternal(arr);
-      setSelectAllDepts(arr.length === departments.length);
-    } else {
-      setSelectedDeptsInternal([]);
-      setSelectAllDepts(false);
-    }
-  }, [selectedDepartment, departments]);
-
-  useEffect(() => {
-    if (selectedAssetStatus) {
-      const arr = selectedAssetStatus.split(",");
-      setSelectedAssetsInternal(arr);
-      setSelectAllAssets(arr.length === assetStatus.length);
-    } else {
-      setSelectedAssetsInternal([]);
-      setSelectAllAssets(false);
-    }
-  }, [selectedAssetStatus, assetStatus]);
-
-  // ปรับ useEffect เพื่อติดตามการเปลี่ยนแปลงของ selectedYear จาก parent
-  useEffect(() => {
-    setSelectedYearState(selectedYear || "");
+    setYearInput(selectedYear || "");
   }, [selectedYear]);
 
-  const toggleSelection = (item, selectedList, setList, setValue, fullList, setSelectAll) => {
-    const updatedList = selectedList.includes(item)
-      ? selectedList.filter(i => i !== item)
-      : [...selectedList, item];
-    setList(updatedList);
-    setValue(updatedList.join(","));
-    setSelectAll(updatedList.length === fullList.length);
+  const onYearInputChange = (e) => {
+    setYearInput(e.target.value);
+    handleYearChange(e.target.value);
   };
-
-  if (loading) return <div>กำลังโหลดข้อมูล...</div>;
 
   return (
     <div
@@ -243,82 +149,58 @@ const Filters = ({
         background: "#f5f5f5",
         padding: "20px",
         borderRadius: "12px",
-        marginBottom: "20px",
         display: "flex",
-        justifyContent: "center", // ปรับตรงนี้ให้จัดกึ่งกลาง
-        alignItems: "center",
-        gap: "10px",
+        justifyContent: "center",
+        alignItems: "flex-end",
+        gap: "16px",
         flexWrap: "wrap",
-        maxWidth: "1000px", // จำกัดความกว้างให้อยู่กลางได้ง่าย
-        margin: "0 auto" // ให้ container อยู่ตรงกลาง
+        margin: "0 auto",
       }}
     >
-    
-      {apiError && <div style={{ color: "red", width: "100%" }}>{apiError}</div>}
+      <DropdownPopup
+        label="ภาควิชา/หน่วยงาน"
+        items={departments}
+        selectedItems={toList(selectedDepartment)}
+        onChange={(list) => setSelectedDepartment(list.join(","))}
+        width={340}
+        disabled={lockDepartment}
+      />
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "20px" }}>
-        <DropdownPopup
-          label="ภาควิชา"
-          items={departments}
-          selectedItems={selectedDeptsInternal}
-          onSelectAll={() => {
-            if (selectAllDepts) {
-              setSelectedDeptsInternal([]);
-              setSelectedDepartment("");
-              setSelectAllDepts(false);
-            } else {
-              setSelectedDeptsInternal(departments);
-              setSelectedDepartment(departments.join(","));
-              setSelectAllDepts(true);
-            }
+      <DropdownPopup
+        label="แหล่งเงิน"
+        items={fundTypes}
+        selectedItems={toList(selectedFund)}
+        onChange={(list) => setSelectedFund(list.join(","))}
+      />
+
+      <DropdownPopup
+        label="สภาพการใช้งานครุภัณฑ์"
+        items={assetStatuses}
+        selectedItems={toList(selectedAssetStatus)}
+        onChange={(list) => setSelectedAssetStatus(list.join(","))}
+        width={150}
+      />
+
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+        <label style={labelStyle}>ปี</label>
+        <input
+          type="text"
+          value={yearInput}
+          onChange={onYearInputChange}
+          placeholder="2565 หรือ 2565-2568"
+          style={{
+            padding: "8px",
+            borderRadius: "8px",
+            border: "1px solid #ccc",
+            fontSize: "14px",
+            color: "#2c3e50",
+            width: "170px",
           }}
-          onItemChange={(dept) =>
-            toggleSelection(dept, selectedDeptsInternal, setSelectedDeptsInternal, setSelectedDepartment, departments, setSelectAllDepts)
-          }
-          selectAllChecked={selectAllDepts}
         />
-
-        <DropdownPopup
-          label="แหล่งเงิน"
-          items={fundTypes}
-          selectedItems={selectedFundsInternal}
-          onSelectAll={() => {
-            if (selectAllFunds) {
-              setSelectedFundsInternal([]);
-              setSelectedFund("");
-              setSelectAllFunds(false);
-            } else {
-              setSelectedFundsInternal(fundTypes);
-              setSelectedFund(fundTypes.join(","));
-              setSelectAllFunds(true);
-            }
-          }}
-          onItemChange={(fund) =>
-            toggleSelection(fund, selectedFundsInternal, setSelectedFundsInternal, setSelectedFund, fundTypes, setSelectAllFunds)
-          }
-          selectAllChecked={selectAllFunds}
-        />
-
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <label style={{ fontWeight: "bold", marginRight: "10px" }}>ปี</label>
-          <input
-            type="text"
-            value={selectedYearState}
-            onChange={onYearInputChange}
-            placeholder="2565 หรือ 2565-2568"
-            style={{
-              padding: "8px",
-              borderRadius: "8px",
-              border: "1px solid #ccc",
-              fontSize: "14px",
-              color: "#2c3e50"
-            }}
-          />
-        </div>
       </div>
 
       <button
-        onClick={handleReset}
+        onClick={onReset}
         style={{
           padding: "10px 15px",
           backgroundColor: "#ff4c4c",

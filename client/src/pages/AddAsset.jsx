@@ -26,7 +26,7 @@ const AddAsset = () => {
     sub_asset_name: '',
     asset_type: '',
     details: '',
-    quantity: '',
+    quantity: '1', // จำนวนพัสดุหลัก
     unit_price: '',
     counting_unit: '',
     department_id: '',
@@ -117,7 +117,7 @@ const AddAsset = () => {
       sub_asset_name: '',
       asset_type: '',
       details: '',
-      quantity: '',
+      quantity: '1',
       unit_price: '',
       counting_unit: '',
       department_id: '',

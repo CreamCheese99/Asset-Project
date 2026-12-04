@@ -1,5 +1,7 @@
 import React from "react";
 import "../css/AcquisitionInfo.css";
+import { BUDGET_TYPE_OPTIONS, withCurrent } from "../constants/options";
+import { parseDecimalInput, formatDecimalInput } from "../utils/format";
 
 const AcquisitionInfo = ({ value, onChange }) => {
   // ฟังก์ชันแปลงจาก yyyy-mm-dd → dd/mm/yyyy (แสดงผล)
@@ -9,11 +11,6 @@ const AcquisitionInfo = ({ value, onChange }) => {
     return `${day}/${month}/${year}`;
   };
 
-  // ฟังก์ชันแปลงเป็นตัวเลขที่อ่านง่าย เช่น 1000000 → "1,000,000"
-  const formatCurrency = (num) => {
-    if (!num) return "";
-    return Number(num).toLocaleString("th-TH");
-  };
   
   const formatMillionBaht = (num) => {
     if (!num || isNaN(num)) return "";
@@ -24,14 +21,8 @@ const AcquisitionInfo = ({ value, onChange }) => {
 
   // เมื่อมีการกรอกค่าใหม่ จะแปลงกลับเป็นตัวเลขเพื่อนำไปใช้ต่อ
   const handleBudgetChange = (input) => {
-    const rawValue = input.replace(/,/g, ""); // ลบเครื่องหมายจุลภาคออก
+    const rawValue = parseDecimalInput(input, 2); // ลบ comma, ทศนิยมไม่เกิน 2 ตำแหน่ง
     onChange("budget_limit", rawValue); // ส่งค่าเป็นตัวเลขกลับไปเก็บ
-  };
-
-  // เมื่อมีการกรอกค่าใหม่ จะแปลงกลับเป็นตัวเลขเพื่อนำไปใช้ต่อ
-  const handleAverangeChange = (input) => {
-    const rawValue = input.replace(/,/g, ""); // ลบเครื่องหมายจุลภาคออก
-    onChange("averange_price", rawValue); // ส่งค่าเป็นตัวเลขกลับไปเก็บ
   };
 
   return (
@@ -73,10 +64,9 @@ const AcquisitionInfo = ({ value, onChange }) => {
             onChange={(e) => onChange("budget_type", e.target.value)}
           >
             <option value="">-- กรุณาเลือก --</option>
-            <option>เงินรายได้</option>
-            <option>เงินงบประมาณ</option>
-            <option>เงินสะสมคลัง</option>
-            <option>เงินกันเหลือบปี</option>
+            {withCurrent(BUDGET_TYPE_OPTIONS, value.budget_type).map((opt) => (
+              <option key={opt} value={opt}>{opt}</option>
+            ))}
           </select>
         </div>
 
@@ -84,8 +74,9 @@ const AcquisitionInfo = ({ value, onChange }) => {
           <label className="acquisition-label">วงเงินงบประมาณ (บาท)</label>
           <input
             type="text"
+            inputMode="decimal"
             className="acquisition-input"
-            value={formatCurrency(value.budget_limit)} // ใช้ฟังก์ชัน formatCurrency ใส่จุลภาค
+            value={formatDecimalInput(value.budget_limit)} // แสดงพร้อม comma
             onChange={(e) => handleBudgetChange(e.target.value)} // ส่งค่าเป็นตัวเลขโดยลบจุลภาค
             placeholder="กรอกจำนวนเงิน (บาท)"
           />
@@ -94,19 +85,6 @@ const AcquisitionInfo = ({ value, onChange }) => {
           </p>
         </div>
 
-        <div>
-          <label className="acquisition-label">ราคากลาง (บาท)</label>
-          <input
-            type="text"
-            className="acquisition-input"
-            value={formatCurrency(value.averange_price)} // ใช้ฟังก์ชัน formatCurrency ใส่จุลภาค
-            onChange={(e) => handleAverangeChange(e.target.value)} // ส่งค่าเป็นตัวเลขโดยลบจุลภาค
-            placeholder="กรอกจำนวนเงิน (บาท)"
-          />
-          <p className="text-gray-500 text-sm mt-1">
-            {formatMillionBaht(value.averange_price)} {/* แสดงผลเป็นล้านบาท */}
-          </p>
-        </div>
       </div>
     </div>
   );

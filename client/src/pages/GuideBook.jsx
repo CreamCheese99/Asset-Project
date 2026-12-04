@@ -1,5 +1,4 @@
 import React from 'react';
-import GuideBookProfessor from '../components/Guidebook-professor.jsx';
 import GuideBookPageAdmin from '../components/Guidebook-admin.jsx';
 import GuideBookPageDepartmentStaff from '../components/Guidebook-DepartmentStaff.jsx';
 import GuideBookPageManager from '../components/Guidebook-manager.jsx';
@@ -11,10 +10,10 @@ function GuideBook() {
   return (
     <div style={{ backgroundColor: '#f1f8e9' }} className="min-h-screen font-sans">
       {/* แสดงเฉพาะตาม Role ที่ได้รับสิทธิ์ */}
-      {roleId === 4  && <GuideBookProfessor />}
+      {/* 3 เจ้าหน้าที่ประจำคณะ และ 4 เจ้าหน้าที่ภาควิชา ใช้คู่มือการเพิ่ม/แก้ไขข้อมูลพัสดุ */}
       {roleId === 5 && <GuideBookTeacher />}
       {roleId === 2 && <GuideBookPageAdmin />}
-      {roleId === 3 && <GuideBookPageDepartmentStaff />}
+      {(roleId === 3 || roleId === 4) && <GuideBookPageDepartmentStaff />}
       {roleId === 1 && <GuideBookPageManager />}
     </div>
   );

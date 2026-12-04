@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import API from '../API';
-import "../css/AssetForm.css";  
+import "../css/AssetForm.css";
+import {
+  DEPARTMENT_LABEL,
+  CONDITION_LABEL,
+  CONDITION_OPTIONS,
+  withCurrent,
+  isDepartmentStaff,
+} from "../constants/options";
 
 const AssetForm = ({ value = { curriculum: [] }, onChange }) => {
   const [department, setDepartment] = useState([]);
+  // เจ้าหน้าที่ภาควิชา: กำหนดภาควิชาเป็นของตนเองและเปลี่ยนไม่ได้
+  const lockedDepartmentId = isDepartmentStaff() ? localStorage.getItem("departmentId") || "" : "";
   const [curriculum, setCurriculum] = useState([]);
   const [loadingCurriculum, setLoadingCurriculum] = useState(false);
 
@@ -24,6 +33,13 @@ const AssetForm = ({ value = { curriculum: [] }, onChange }) => {
 
     fetchDepartment();
   }, []);
+
+  useEffect(() => {
+    if (lockedDepartmentId && String(value.department_id || "") !== String(lockedDepartmentId)) {
+      handleDepartmentChange(lockedDepartmentId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockedDepartmentId, value.department_id]);
 
   // ฟังก์ชันจัดการการเลือกภาควิชา
   const handleDepartmentChange = async (departmentId) => {
@@ -75,15 +91,18 @@ const AssetForm = ({ value = { curriculum: [] }, onChange }) => {
         </div>
 
         <div>
-          <label className="asset-form-label">ภาควิชา/หน่วยงาน</label>
+          <label className="asset-form-label">{DEPARTMENT_LABEL}</label>
           <select
             className="asset-form-select"
-            value={value.department_id}
+            value={value.department_id || ""}
             onChange={(e) => handleDepartmentChange(e.target.value)}
+            disabled={!!lockedDepartmentId}
           >
             <option value="">-- กรุณาเลือก --</option>
             {Array.isArray(department) &&
-              department.map((dept) => (
+              department
+                .filter((dept) => !lockedDepartmentId || String(dept.department_id) === String(lockedDepartmentId))
+                .map((dept) => (
                 <option key={dept.department_id} value={dept.department_id}>
                   {dept.department_name}
                 </option>
@@ -113,19 +132,16 @@ const AssetForm = ({ value = { curriculum: [] }, onChange }) => {
         </div>
 
         <div>
-          <label className="asset-form-label">สภาพการครุภัณฑ์</label>
+          <label className="asset-form-label">{CONDITION_LABEL}</label>
           <select
             className="asset-form-select"
             value={value.status || ''}
             onChange={(e) => onChange('status', e.target.value)}
           >
             <option value="">-- กรุณาเลือก --</option>
-            <option>ใช้งาน</option>
-            <option>ส่งซ่อม</option>
-            <option>ชำรุด</option>
-            <option>บริจาค/โอน</option>
-            <option>รับโอน</option>
-            <option>จำหน่าย</option>
+            {withCurrent(CONDITION_OPTIONS, value.status).map((opt) => (
+              <option key={opt} value={opt}>{opt}</option>
+            ))}
           </select>
         </div>
       </div>

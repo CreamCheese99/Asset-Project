@@ -2,9 +2,12 @@ import React, { useState } from "react";
 import API from "../API";
 import '../css/AssetInfoSection.css'
 import { FaEdit, FaTrash } from "react-icons/fa";
+import { USAGE_OPTIONS, COUNTING_UNIT_OPTIONS, withCurrent } from "../constants/options";
+import { formatMoney, parseDecimalInput, formatDecimalInput } from "../utils/format";
 
 const AssetInfoSection = ({ value, onChange }) => {
   const [isPopupOpen, setIsPopupOpen] = useState(false);
+  const [newSubCode, setNewSubCode] = useState("");
   const [newSubasset, setNewSubasset] = useState("");
   const [newDetail, setNewDetail] = useState("");
   const [newPrice, setNewPrice] = useState("");
@@ -19,21 +22,16 @@ const AssetInfoSection = ({ value, onChange }) => {
   const [editMode, setEditMode] = useState(false);
   const [editId, setEditId] = useState(null);
 
-  const formatCurrency = (num) => {
-    if (!num) return "";
-    return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); // ใส่เครื่องหมายจุลภาคทุก 3 หลัก
-  };
-
   const handlePriceChange = (input) => {
-    const rawValue = input.replace(/,/g, ""); // ลบเครื่องหมายจุลภาคออก
-    setNewPrice(rawValue); // เก็บค่าเป็นตัวเลขปกติ
+    setNewPrice(parseDecimalInput(input, 2)); // เก็บค่าเป็นตัวเลขล้วน ทศนิยมไม่เกิน 2 ตำแหน่ง
   };
 
   const handleButtonClick = (item = null) => {
     resetForm();
     setEditMode(!!item);
     if (item) {
-      setEditId(item.id);
+      setEditId(item.sub_asset_id);
+      setNewSubCode(item.sub_asset_code || "");
       setNewSubasset(item.sub_asset_name);
       setNewDetail(item.details);
       setNewPrice(item.unit_price.toString());
@@ -52,14 +50,19 @@ const AssetInfoSection = ({ value, onChange }) => {
   };
 
   const handleSave = async () => {
-    if (!newSubasset || !newDetail || !newPrice || !newQuantity || !newUnit || !newStatus || !newNote || !newTypeSubAsset) {
+    if (!newSubCode || !newSubasset || !newDetail || !newPrice || !newQuantity || !newUnit || !newStatus || !newNote || !newTypeSubAsset) {
       alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+      return;
+    }
+    if (!value.main_asset_id) {
+      alert("กรุณากรอกรหัสทรัพย์สินและบันทึกข้อมูลพัสดุหลักก่อนเพิ่มพัสดุย่อย");
       return;
     }
 
     setLoading(true);
 
     const subAssetData = {
+      sub_asset_code: newSubCode.trim(),
       sub_asset_name: newSubasset,
       details: newDetail,
       quantity: parseInt(newQuantity),
@@ -75,11 +78,11 @@ const AssetInfoSection = ({ value, onChange }) => {
       let response;
       if (editMode) {
         response = await API.put(`/subasset/${editId}`, subAssetData);
-        setData(data.map(item => (item.id === editId ? { ...item, ...subAssetData } : item)));
+        setData(data.map(item => (item.sub_asset_id === editId ? { ...item, ...subAssetData } : item)));
         setStatusMessage("แก้ไขข้อมูลพัสดุย่อยสำเร็จ!");
       } else {
         response = await API.post('/subasset', subAssetData);
-        setData([...data, { ...subAssetData, id: data.length + 1 }]);
+        setData([...data, { ...subAssetData, ...(response.data?.data || {}) }]);
         setStatusMessage("บันทึกข้อมูลพัสดุย่อยสำเร็จ!");
       }
 
@@ -94,12 +97,22 @@ const AssetInfoSection = ({ value, onChange }) => {
     }
   };
 
-  const handleDelete = (id) => {
-    setData(data.filter((item) => item.id !== id));
-    setStatusMessage("ลบข้อมูลพัสดุย่อยสำเร็จ!");
+  const handleDelete = async (id) => {
+    if (!window.confirm("คุณแน่ใจหรือไม่ว่าต้องการลบรายการนี้?")) return;
+    try {
+      if (id !== undefined && id !== null) {
+        await API.delete(`/subasset/${id}`);
+      }
+      setData(data.filter((item) => item.sub_asset_id !== id));
+      setStatusMessage("ลบข้อมูลพัสดุย่อยสำเร็จ!");
+    } catch (error) {
+      console.error("เกิดข้อผิดพลาดในการลบข้อมูล:", error);
+      alert("เกิดข้อผิดพลาดในการลบข้อมูล!");
+    }
   };
 
   const resetForm = () => {
+    setNewSubCode("");
     setNewSubasset("");
     setNewDetail("");
     setNewPrice("");
@@ -125,6 +138,16 @@ const AssetInfoSection = ({ value, onChange }) => {
             <div className="grid grid-cols-2 gap-4">
               {/* Inputs for all fields */}
               <div>
+                <label className="subasset-label">รหัสพัสดุย่อย</label>
+                <input
+                  type="text"
+                  className="subasset-input"
+                  placeholder="เช่น A, B-01"
+                  value={newSubCode}
+                  onChange={(e) => setNewSubCode(e.target.value)}
+                />
+              </div>
+              <div>
                 <label className="subasset-label">รายการพัสดุย่อย</label>
                 <input type="text" className="subasset-input" value={newSubasset} onChange={(e) => setNewSubasset(e.target.value)} />
               </div>
@@ -145,7 +168,7 @@ const AssetInfoSection = ({ value, onChange }) => {
 
               <div>
                 <label className="subasset-label">ราคาต่อหน่วย</label>
-                <input type="text" className="subasset-input" value={formatCurrency(newPrice)} onChange={(e) => handlePriceChange(e.target.value)} />
+                <input type="text" inputMode="decimal" placeholder="0.00" className="subasset-input" value={formatDecimalInput(newPrice)} onChange={(e) => handlePriceChange(e.target.value)} />
               </div>
               <div>
                 <label className="subasset-label">จำนวน</label>
@@ -155,32 +178,18 @@ const AssetInfoSection = ({ value, onChange }) => {
                 <label className="subasset-label">หน่วยนับ</label>
                 <select className="subasset-select" value={newUnit} onChange={(e) => setNewUnit(e.target.value)}>
                   <option value="">-- กรุณาเลือก --</option>
-                  <option>เครื่อง</option>
-                  <option>เตียง</option>
-                  <option>แผ่น</option>
-                  <option>โหล</option>
-                  <option>ใบ</option>
-                  <option>คัน</option>
-                  <option>ขด</option>
-                  <option>ชุด</option>
-                  <option>ตัว</option>
-                  <option>ตู้</option>
-                  <option>บาน</option>
-                  <option>ผืน</option>
-                  <option>ระบบ</option>
-                  <option>หลัง</option>
+                  {withCurrent(COUNTING_UNIT_OPTIONS, newUnit).map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label className="subasset-label">การใช้งาน</label>
                 <select className="subasset-select" value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
                   <option value="">-- กรุณาเลือก --</option>
-                  <option>ใช้งาน</option>
-                  <option>ส่งซ่อม</option>
-                  <option>ชำรุด</option>
-                  <option>บริจาค/โอน</option>
-                  <option>รับโอน</option>
-                  <option>จำหน่าย</option>
+                  {withCurrent(USAGE_OPTIONS, newStatus).map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -199,6 +208,7 @@ const AssetInfoSection = ({ value, onChange }) => {
       <table className="subasset-table">
         <thead>
           <tr className="bg-gray-200 text-gray-700">
+            <th className="border px-4 py-2">รหัสพัสดุย่อย</th>
             <th className="border px-4 py-2">รายการพัสดุย่อย</th>
             <th className="border px-4 py-2">ประเภทพัสดุ</th>
             <th className="border px-4 py-2">รายละเอียด</th>
@@ -212,18 +222,19 @@ const AssetInfoSection = ({ value, onChange }) => {
         </thead>
         <tbody>
           {data.map((item) => (
-            <tr key={item.id} className="text-gray-700">
+            <tr key={item.sub_asset_id ?? item.sub_asset_code} className="text-gray-700">
+              <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
               <td className="border px-4 py-2">{item.sub_asset_name}</td>
               <td className="border px-4 py-2">{item.type_sub_asset}</td>
               <td className="border px-4 py-2">{item.details}</td>
-              <td className="border px-4 py-2">{formatCurrency(item.unit_price)}</td>
+              <td className="border px-4 py-2">{formatMoney(item.unit_price)}</td>
               <td className="border px-4 py-2">{item.quantity}</td>
               <td className="border px-4 py-2">{item.counting_unit}</td>
               <td className="border px-4 py-2">{item.status}</td>
               <td className="border px-4 py-2">{item.note}</td>
               <td className="border px-4 py-2 subasset-table-actions">
                 <button className="edit-button" onClick={() => handleButtonClick(item)}><FaEdit /></button>
-                <button className="delete-button" onClick={() => handleDelete(item.id)}><FaTrash /></button>
+                <button className="delete-button" onClick={() => handleDelete(item.sub_asset_id)}><FaTrash /></button>
               </td>
             </tr>
           ))}

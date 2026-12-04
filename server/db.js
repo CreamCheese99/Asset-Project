@@ -1,16 +1,14 @@
-const { response } = require("express"); 
-const {Pool} = require("pg"); 
-// ตั้งค่าการเชื่อมต่อ PostgreSQL
-const pool = new Pool({
-    user: 'postgres',      
-    host: 'localhost',         
-    database: 'assets',   
-    password: '1234',  
-    port: 5432,                 
-  });
+const { Pool } = require("pg");
+const config = require("./config");
 
-  pool.connect()
-  .then(() => console.log('Connected to PostgreSQL'))
+// ตั้งค่าการเชื่อมต่อ PostgreSQL (กำหนดใน server/.env)
+const pool = new Pool(config.db);
+
+pool.connect()
+  .then((client) => {
+    console.log(`Connected to PostgreSQL (${config.db.host}:${config.db.port}/${config.db.database})`);
+    client.release();
+  })
   .catch(err => console.error('PostgreSQL connection error:', err.message));
 
 module.exports = pool;

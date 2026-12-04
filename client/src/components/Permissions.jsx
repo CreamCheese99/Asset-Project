@@ -2,7 +2,15 @@ import React, { useState, useEffect } from "react";
 import { FaUserPlus, FaEdit, FaSave, FaTrash ,FaTimes} from "react-icons/fa";
 import API from "../API";
 
+const ADMIN_ROLE_ID = 2;
+
 const Permissions = () => {
+  const myRoleId = localStorage.getItem("roleId");
+  const isFacultyStaff = myRoleId === "3";
+  // เจ้าหน้าที่ประจำคณะกำหนดบทบาทแอดมินไม่ได้ (server ตรวจซ้ำอีกชั้น)
+  const assignableRoles = (list) =>
+    isFacultyStaff ? list.filter((r) => Number(r.role_id) !== ADMIN_ROLE_ID) : list;
+  const canManage = (user) => !(isFacultyStaff && Number(user.role_id) === ADMIN_ROLE_ID);
   const [users, setUsers] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [tempRole, setTempRole] = useState({});
@@ -81,7 +89,7 @@ const Permissions = () => {
   const handleSave = async (id) => {
     try {
       const selectedRoleId = tempRole[id];
-      if (!selectedRoleId) {
+      if (!selectedRoleId || selectedRoleId === "choose") {
         alert("กรุณาเลือกบทบาทก่อนบันทึก");
         return;
       }
@@ -95,7 +103,7 @@ const Permissions = () => {
         user.user_id === id
           ? {
               ...user,
-              role_id: selectedRoleId,
+              role_id: parseInt(selectedRoleId, 10),
               role_name: roles.find(role => role.role_id === parseInt(selectedRoleId))?.role_name || user.role_name,
             }
           : user
@@ -105,7 +113,7 @@ const Permissions = () => {
       alert("บันทึกบทบาทสำเร็จ!");
     } catch (err) {
       console.error("Error saving user role:", err);
-      alert("ไม่สามารถบันทึกบทบาทได้");
+      alert(err.response?.data?.message || err.response?.data?.error || "ไม่สามารถบันทึกบทบาทได้");
     }
   };
   
@@ -138,51 +146,64 @@ const Permissions = () => {
         })
         .catch((error) => {
           console.error("เกิดข้อผิดพลาดในการลบ:", error);
-          alert("ไม่สามารถลบข้อมูลได้");
+          alert(error.response?.data?.message || error.response?.data?.error || "ไม่สามารถลบข้อมูลได้");
         });
     }
   };
   
+  const resetNewUser = () =>
+    setNewUser({ user_name: "", user_email: "", role: "choose", department_id: "" });
+
   const handleAddUser = async () => {
-    if (newUser.user_name && newUser.user_email && newUser.role !== "choose" && newUser.department_id) {
-      setIsAddingUser(true);  
-      const selectedRole = roles.find(role => role.role_name === newUser.role);
-      if (!selectedRole) {
-        alert("ไม่พบข้อมูลบทบาท");
-        return;
-      }
-  
-      const newUserData = {
-        user_name: newUser.user_name,
-        user_email: newUser.user_email,
-        department_id: newUser.department_id,
-        // role: selectedRole.role_id,
-       // ส่ง role_id ไปยัง backend
-       role: selectedRole.role_name
-      };
-  
-      try {
-        const response = await API.post("/users", newUserData);
-        setUsers(prevUsers => [...prevUsers, { 
-          user_id: response.data.userId,
-          ...newUserData,
-          role_name: selectedRole.role_name,
-        }]);
-  
-        alert("เพิ่มผู้ใช้งานสำเร็จ!");
-        setIsModalOpen(false);
-        setNewUser({ user_name: "", user_email: "", role: "choose", department_id: "" });
-      } catch (err) {
-        console.error("เกิดข้อผิดพลาดในการเพิ่มผู้ใช้:", err);
-        alert("เกิดข้อผิดพลาด ไม่สามารถเพิ่มผู้ใช้ได้");
-      } finally {
-        setIsAddingUser(false);
-      }
-    } else {
+    const user_name = newUser.user_name.trim();
+    const user_email = newUser.user_email.trim().toLowerCase();
+
+    if (!user_name || !user_email || newUser.role === "choose" || !newUser.department_id) {
       alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user_email)) {
+      alert("รูปแบบอีเมลไม่ถูกต้อง");
+      return;
+    }
+    if (users.some((u) => (u.user_email || "").trim().toLowerCase() === user_email)) {
+      alert(`อีเมล ${user_email} มีอยู่ในระบบแล้ว`);
+      return;
+    }
+    const selectedRole = roles.find((role) => role.role_name === newUser.role);
+    if (!selectedRole) {
+      alert("ไม่พบข้อมูลบทบาท");
+      return;
+    }
+
+    const newUserData = {
+      user_name,
+      user_email,
+      department_id: newUser.department_id,
+      role: selectedRole.role_name,
+    };
+
+    setIsAddingUser(true);
+    try {
+      const response = await API.post("/users", newUserData);
+      const created = response.data.user || {
+        user_id: response.data.userId,
+        ...newUserData,
+        role_id: selectedRole.role_id,
+        role_name: selectedRole.role_name,
+        department_name: department.find(d => String(d.department_id) === String(newUserData.department_id))?.department_name,
+      };
+      setUsers((prevUsers) => [...prevUsers, created]);
+      alert("เพิ่มผู้ใช้งานสำเร็จ!");
+      setIsModalOpen(false);
+      resetNewUser();
+    } catch (err) {
+      console.error("เกิดข้อผิดพลาดในการเพิ่มผู้ใช้:", err);
+      alert(err.response?.data?.error || "เกิดข้อผิดพลาด ไม่สามารถเพิ่มผู้ใช้ได้");
+    } finally {
+      setIsAddingUser(false);
     }
   };
-  
 
   return (
     <div className="container mx-auto p-4 bg-white rounded-lg shadow-md rounded-xl">
@@ -203,14 +224,14 @@ const Permissions = () => {
             <tr className="text-gray-500 rounded-xl">
               <th className="py-2 text-left">ชื่อผู้ใช้งาน</th>
               <th className="py-2 text-left">อีเมล</th>
-              <th className="py-2 text-left">ภาควิชา</th>
+              <th className="py-2 text-left">ภาควิชา/หน่วยงาน</th>
               <th className="py-2 text-left">บทบาท</th>
               <th className="py-2 text-left">จัดการ</th>
             </tr>
           </thead>
           <tbody>
             {users.map((user) => (
-              <tr key={user.id} className="border-t border-gray-300">
+              <tr key={user.user_id} className="border-t border-gray-300">
                 <td className="py-2">{user.user_name}</td>
                 <td className="py-2">{user.user_email}</td>
                 <td className="py-2">{user.department_name}</td>
@@ -223,7 +244,7 @@ const Permissions = () => {
                   >
                   
                       <option value="choose">เลือกบทบาท</option>
-                      {roles.map((role) => (
+                      {assignableRoles(roles).map((role) => (
                         <option key={role.role_id} value={role.role_id}>
                           {role.role_name}
                         </option>
@@ -237,6 +258,10 @@ const Permissions = () => {
 
                 
                 <td className="py-2 flex space-x-2">
+                  {!canManage(user) ? (
+                    <span className="text-xs text-gray-400">เฉพาะแอดมิน</span>
+                  ) : (
+                  <>
                   {editingId === user.user_id ? (
                     <>
                       <button
@@ -254,7 +279,7 @@ const Permissions = () => {
                       </>
                     ) : (
                       <button
-                        onClick={() => handleEdit(user.user_id)}
+                        onClick={() => handleEdit(user.user_id, user.role_id)}
                          className="text-yellow-500 hover:text-yellow-700 bg-gray-100 rounded-lg p-2"
                       >
                         <FaEdit />
@@ -266,6 +291,8 @@ const Permissions = () => {
                   >
                     <FaTrash />
                   </button>
+                  </>
+                  )}
                 </td>
 
               </tr>
@@ -299,7 +326,7 @@ const Permissions = () => {
               onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
             >
               <option value="choose">เลือกบทบาท</option>
-              {roles.map((role) => (
+              {assignableRoles(roles).map((role) => (
                 <option key={role.role_id} value={role.role_name}>
                   {role.role_name}
                 </option>
@@ -312,7 +339,7 @@ const Permissions = () => {
               value={newUser.department_id}
               onChange={(e) => setNewUser({ ...newUser, department_id: e.target.value })}
             >
-              <option value="">เลือกภาควิชา</option>
+              <option value="">เลือกภาควิชา/หน่วยงาน</option>
               {department.map((dept) => (
                 <option key={dept.department_id} value={dept.department_id}>
                   {dept.department_name}
@@ -321,7 +348,7 @@ const Permissions = () => {
             </select>
             <div className="flex justify-end space-x-4">
               <button
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => { setIsModalOpen(false); resetNewUser(); }}
                 className="bg-gray-400 text-white px-4 py-2 rounded-xl"
               >
                 ยกเลิก

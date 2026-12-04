@@ -1,0 +1,24 @@
+# ใช้ร่วมกับ docker-compose.yml บนเครื่อง production (แทน Apache เดิม)
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# ต้องมี nginx/certs/server.crt และ nginx/certs/server.key
+# และหยุด Apache บนเครื่องก่อน (sudo systemctl disable --now apache2) เพราะใช้ port 80/443
+
+services:
+  server:
+    environment:
+      # production ต้องล็อกอินผ่าน LDAP เสมอ ไม่ว่า .env จะตั้งไว้อย่างไร
+      APP_MODE: production
+
+  frontend:
+    build:
+      args:
+        VITE_APP_MODE: production
+
+  nginx:
+    volumes:
+      - ./nginx/ssl.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    ports: !override
+      - "80:80"
+      - "443:443"
