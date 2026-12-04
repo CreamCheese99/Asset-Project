@@ -194,6 +194,13 @@ const SearchForm = ({ onFilter }) => {
           name="main_asset_id"
           value={filters.main_asset_id}
           onChange={handleChange}
+          // กด Enter = กดปุ่ม "แสดงข้อมูล" (ไม่นับตอนกำลังเลือกคำจาก IME)
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              handleSearch();
+            }
+          }}
           placeholder="สมอ.xxx-xxx-xxxx/61"
           className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
         />

@@ -75,7 +75,7 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
 
 
   const exportPDF = async (mainAssetId) => {
-    alert(`คุณต้องการส่งออกไฟล์ PDF สำหรับครุภัณย่อยฑ์ ของครุภัณฑ์รหัส ${mainAssetId}...`);
+    alert(`คุณต้องการส่งออกไฟล์ PDF สำหรับครุภัณฑ์ย่อย ของครุภัณฑ์รหัส ${mainAssetId}...`);
 
     const token = localStorage.getItem("token");
   
@@ -84,21 +84,18 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
         headers: { Authorization: `Bearer ${token}` }
       });
   
-      const subAssets = response.data;
-      if (!Array.isArray(subAssets) || subAssets.length === 0) {
-        alert("ไม่พบข้อมูลครุภัณฑ์ย่อย ไม่สามารถสร้าง PDF ได้");
-        console.error("ไม่พบข้อมูล sub-assets");
-        return;
-      }
-  
-  
-      // if (!Array.isArray(subAssets) || subAssets.length === 0) {
-      //   console.error("ไม่พบข้อมูล sub-assets");
-      //   return;
-      // }
-  
-      // Ensure that the data is well-structured before passing to autoTable
-      const tableData = subAssets.map(item => [
+      const subAssets = Array.isArray(response.data) ? response.data : [];
+      const COLUMN_COUNT = 9;
+
+      // ไม่มีพัสดุย่อยก็ยังส่งออกได้ โดยแสดงแถวแจ้งว่าไม่มีข้อมูล
+      const tableData = subAssets.length === 0
+        ? [[{
+            content: "ไม่มีข้อมูลพัสดุย่อย",
+            colSpan: COLUMN_COUNT,
+            styles: { halign: "center", textColor: [120, 120, 120] },
+          }]]
+        : subAssets.map(item => [
+        item.sub_asset_code || "-",
         item.sub_asset_name || "-",
         item.details || "-",
         item.quantity || "-",
@@ -148,11 +145,36 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
       // แสดงหัวข้อบน PDF โดยเว้นระยะระหว่างบรรทัดเล็กน้อย
       doc.text(title1, title1X, 42); // บรรทัดแรก
       doc.text(title2, title2X, 50); // บรรทัดที่สอง ห่างจากบรรทัดแรก
+
+      // ข้อมูลสรุปของครุภัณฑ์หลัก
+      const main = departmentData.find((d) => d.main_asset_id === mainAssetId);
+      let tableStartY = 60;
+      if (main) {
+        doc.setFontSize(14);
+        const margin = 14;
+        const lineHeight = 6;
+        let y = 58;
+        // ชื่อครุภัณฑ์อาจยาวมาก -> ตัดขึ้นบรรทัดใหม่ให้อยู่ในหน้ากระดาษ
+        const nameLines = doc.splitTextToSize(`ชื่อครุภัณฑ์: ${main.main_asset_name || "-"}`, pageWidth - margin * 2);
+        nameLines.forEach((line) => {
+          doc.text(line, (pageWidth - doc.getTextWidth(line)) / 2, y);
+          y += lineHeight;
+        });
+        const details = [
+          `ภาควิชา/หน่วยงาน: ${main.department_name || "-"}`,
+          `จำนวน: ${main.quantity ?? "-"}`,
+          `สภาพฯ: ${main.status || "-"}`,
+        ].join("     ");
+        doc.text(details, (pageWidth - doc.getTextWidth(details)) / 2, y);
+        tableStartY = y + 6;
+      }
+
       // Configure autoTable with dynamic column widths and styling
       autoTable(doc, {
-        startY: 60,
+        startY: tableStartY,
         head: [
           [
+            "รหัสพัสดุย่อย",
             "รายการพัสดุย่อย",
             "รายละเอียด",
             "จำนวน",
@@ -198,7 +220,8 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
       doc.save(`subasset_${mainAssetId}.pdf`);
   
     } catch (error) {
-      console.error("ดึงข้อมูล sub-assets ไม่สำเร็จ:", error);
+      console.error("ส่งออก PDF ไม่สำเร็จ:", error);
+      alert(error.response?.data?.error || "ไม่สามารถส่งออก PDF ได้");
     }
   };
   
