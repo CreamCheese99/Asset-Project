@@ -72,13 +72,14 @@ const Header = () => {
             <>
               <Link to="/manage-permissions" className="hover:text-gray-200 transition duration-300">จัดการสิทธิ์</Link>
               <Link to="/manage-personal-info" className="hover:text-gray-200 transition duration-300">ข้อมูลทั่วไป</Link>
+              <Link to="/backup" className="hover:text-gray-200 transition duration-300">สำรองข้อมูล</Link>
             </>
           )}
           
           {( roleId === '2') && ( // สำหรับ Admin
             <>
               <Link to="/manage-permissions" className="hover:text-gray-200 transition duration-300">จัดการสิทธิ์</Link>
-              
+              <Link to="/backup" className="hover:text-gray-200 transition duration-300">สำรองข้อมูล</Link>
             </>
           )}
 
