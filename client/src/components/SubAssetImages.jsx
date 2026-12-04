@@ -109,6 +109,15 @@ export function SubAssetImageFields({ images, onChange, labelClassName = "block 
                     e.target.value = ""; // เลือกไฟล์เดิมซ้ำได้
                   }}
                 />
+                {shown && (
+                  <button
+                    type="button"
+                    className="self-start text-blue-600 hover:underline"
+                    onClick={() => openLightbox(allShown, allShown.indexOf(shown))}
+                  >
+                    ดูรูปใหญ่
+                  </button>
+                )}
                 {(s.file || (s.existing && !s.remove)) && (
                   <button
                     type="button"

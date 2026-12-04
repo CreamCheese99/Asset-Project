@@ -181,6 +181,17 @@ const EditInfo = () => {
       });
   };
 
+  const handleImageRemove = async (index) => {
+    if (!window.confirm(`ต้องการลบรูปภาพ ${index + 1} ใช่หรือไม่? (ลบแล้วกู้คืนไม่ได้)`)) return;
+    try {
+      await API.delete(`/mainasset/${encodeURIComponent(id)}/image/${index + 1}`);
+      handleChange(`image${index + 1}`, null);
+    } catch (err) {
+      console.error("ลบรูปภาพไม่สำเร็จ", err);
+      alert(err.response?.data?.error || "ลบรูปภาพไม่สำเร็จ");
+    }
+  };
+
   /* ***************** พัสดุย่อย ***************** */
   const openSubPopup = (item = null) => {
     if (item) {
@@ -444,9 +455,21 @@ const EditInfo = () => {
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => handleImageChange(e, index)}
+                      onChange={(e) => {
+                        handleImageChange(e, index);
+                        e.target.value = ""; // เลือกไฟล์เดิมซ้ำได้
+                      }}
                       className="mt-2 w-full text-sm"
                     />
+                  )}
+                  {editable && img && (
+                    <button
+                      type="button"
+                      className="mt-1 text-sm text-red-600 hover:underline"
+                      onClick={() => handleImageRemove(index)}
+                    >
+                      ลบรูป
+                    </button>
                   )}
                 </div>
               ))}

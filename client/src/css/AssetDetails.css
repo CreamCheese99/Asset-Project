@@ -75,12 +75,7 @@
     width: 100%;
   }
   
-  .mt-4 img {
-    width: 8rem;
-    height: 8rem;
-    object-fit: cover;
-    border-radius: 0.375rem;
-  }
+  /* (เดิมมีกฎ ".mt-4 img" บังคับทุกรูปใน .mt-4 ทั้งเว็บให้เหลือ 8rem — ย้ายไปใช้ .preview-img แทน) */
   
   /* AssetDetails.css */
 

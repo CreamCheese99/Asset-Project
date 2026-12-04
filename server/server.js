@@ -780,14 +780,37 @@ app.post('/api/update-image', upload.single('image'), async (req, res) => {
 
   try {
     const imageColumn = ['image1', 'image2', 'image3', 'image4', 'image5'][index];
+    const old = await pool.query(`SELECT ${imageColumn} AS f FROM mainasset WHERE main_asset_id = $1`, [asset_id]);
     await pool.query(
       `UPDATE mainasset SET ${imageColumn} = $1 WHERE main_asset_id = $2`,
       [filename, asset_id]
     );
+    deleteStoredUpload(old.rows[0]?.f); // ลบรูปเดิมที่ถูกแทนที่
     res.json({ filename });
   } catch (err) {
+    removeUploadedFiles(req);
     console.error(err);
     res.status(500).send('อัปโหลดไม่สำเร็จ');
+  }
+});
+
+// ลบรูปครุภัณฑ์หลัก (slot 1-5)
+app.delete('/api/mainasset/:id/image/:slot', async (req, res) => {
+  const id = req.params.id;
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > 5) {
+    return res.status(400).json({ error: 'ตำแหน่งรูปภาพไม่ถูกต้อง (1-5)' });
+  }
+  if (!(await ensureAssetAccess(req, res, id))) return;
+  const column = `image${slot}`;
+  try {
+    const old = await pool.query(`SELECT ${column} AS f FROM mainasset WHERE main_asset_id = $1`, [id]);
+    await pool.query(`UPDATE mainasset SET ${column} = NULL WHERE main_asset_id = $1`, [id]);
+    deleteStoredUpload(old.rows[0]?.f);
+    res.json({ message: 'ลบรูปภาพแล้ว', column });
+  } catch (err) {
+    console.error('Error removing main asset image:', err);
+    res.status(500).json({ error: 'ลบรูปภาพไม่สำเร็จ' });
   }
 });
 
