@@ -7,6 +7,7 @@ import API from '../API'; // ปรับ path ตามที่อยู่ข
 import { DEPARTMENT_LABEL, CONDITION_LABEL } from "../constants/options";
 import { SubAssetThumbs } from "../components/SubAssetImages";
 import { formatMoney, uploadsUrl } from "../utils/format";
+import { useImageLightbox } from "../components/ImageLightbox";
 
 
 const ShowInfo = () => {
@@ -14,8 +15,7 @@ const ShowInfo = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isOpen, setIsOpen] = useState(false); // <-- moved up
-  const [selectedImage, setSelectedImage] = useState(null); // <-- moved up
+  const [openLightbox, lightbox] = useImageLightbox();
   const encodedId = encodeURIComponent(id);
 
   useEffect(() => {
@@ -35,16 +35,6 @@ const ShowInfo = () => {
   }, [id]);
 
 
-  const openModal = (img) => {
-    setSelectedImage(img);
-    setIsOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsOpen(false);
-    setSelectedImage(null);
-  };
-
   if (loading) {
     return <div className="text-center py-10">Loading...</div>;
   }
@@ -60,8 +50,8 @@ const ShowInfo = () => {
     data.mainAsset?.image4,
     data.mainAsset?.image5,
   ];
-  
-
+  const imageUrls = images.filter(Boolean).map(uploadsUrl);
+  const openMainImage = (img) => openLightbox(imageUrls, imageUrls.indexOf(uploadsUrl(img)));
 
   return (
     <div className="show-info-container">
@@ -179,16 +169,6 @@ const ShowInfo = () => {
             </div>
 
             <div>
-              <label className="label">การใช้งาน</label>
-              <input
-                type="text"
-                className="input-field-show"
-                value={data.mainAsset?.usage || ''}
-                readOnly
-              />
-            </div>
-
-            <div>
               <label className="label">สถานที่ส่งมอบ</label>
               <input
                 type="text"
@@ -236,8 +216,9 @@ const ShowInfo = () => {
                       <img
                         src={uploadsUrl(img)}
                         alt={`รูปภาพ ${index + 1}`}
-                        className="w-full h-40 object-cover rounded cursor-pointer"
-                        onClick={() => openModal(img)}
+                        title="คลิกเพื่อดูรูปขนาดใหญ่"
+                        className="w-full h-40 object-cover rounded cursor-zoom-in"
+                        onClick={() => openMainImage(img)}
                       />
                     ) : (
                       <p className="text-sm text-gray-500 text-center">ไม่มีรูปภาพ</p>
@@ -246,26 +227,7 @@ const ShowInfo = () => {
                 ))}
               </div>
 
-              {isOpen && (
-                <div
-                  className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50"
-                  onClick={closeModal}
-                >
-                  <div className="relative max-w-4xl w-full px-4" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      className="absolute top-2 right-2 text-white text-2xl"
-                      onClick={closeModal}
-                    >
-                      &times;
-                    </button>
-                    <img
-                      src={uploadsUrl(selectedImage)}
-                      alt="ขยายรูป"
-                      className="w-full max-h-[90vh] object-contain rounded"
-                    />
-                  </div>
-                </div>
-              )}
+              {lightbox}
             </div>
         </div>
         
@@ -296,7 +258,7 @@ const ShowInfo = () => {
                 <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
                 <th className="border px-4 py-2">จำนวน</th>
                 <th className="border px-4 py-2">หน่วยนับ</th>
-                <th className="border px-4 py-2">การใช้งาน</th>
+                <th className="border px-4 py-2" title="สภาพการใช้งานครุภัณฑ์">สภาพฯ</th>
                 <th className="border px-4 py-2">หมายเหตุ</th>
               </tr>
             </thead>
@@ -306,7 +268,7 @@ const ShowInfo = () => {
                   <tr key={item.sub_asset_id} className="text-center">
                       <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
                       <td className="border px-4 py-2">{item.sub_asset_name}</td>
-                      <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={openModal} /></td>
+                      <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={openLightbox} /></td>
                       <td className="border px-4 py-2">{item.type_sub_asset}</td>
                       <td className="border px-4 py-2">{item.details}</td>
                       <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>

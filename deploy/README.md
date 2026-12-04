@@ -90,6 +90,24 @@ sudo bash deploy/install-ubuntu.sh --bundle ~/asset-data-bundle.tar.gz --http-on
 - ไฟล์ `.env` เก็บรหัสผ่านฐานข้อมูลและ `JWT_SECRET` — สำรองไว้ในที่ปลอดภัย (`chmod 600` แล้ว)
 - ลบ `~/asset-data-bundle.tar.gz` เมื่อติดตั้งเสร็จ
 
+## อัปเดตเป็นเวอร์ชันใหม่
+
+image ของระบบ build บน VPS จากโค้ด — push ขึ้น GitHub แล้ว ให้ดึงโค้ดและ build ใหม่บน VPS ด้วยคำสั่งเดียว
+
+```bash
+cd ~/Asset-Project
+sudo bash deploy/update.sh
+```
+
+สคริปต์จะ
+
+1. ดึงโค้ดล่าสุดของ branch ปัจจุบัน (รัน git ในนามเจ้าของโฟลเดอร์ ไม่ใช่ root) — หยุดถ้ามีไฟล์ถูกแก้บนเครื่องนี้
+2. สำรองฐานข้อมูลไว้ที่ `data/backups/before-update_<เวลา>.dump` (เก็บ 10 ไฟล์ล่าสุด)
+3. build และรีสตาร์ทเฉพาะ container ที่เปลี่ยน — ข้อมูลในฐานข้อมูล, `data/` และ `.env` ไม่ถูกแตะ
+4. รัน migration ทุกไฟล์ใน `server/migrations/` (รันซ้ำได้ ไม่เกิดผลซ้ำ)
+
+สลับไป branch อื่นแล้วอัปเดต: `sudo bash deploy/update.sh --branch main`
+
 ## งานดูแลระบบ
 
 | งาน | คำสั่ง (ในโฟลเดอร์โปรเจกต์) |
@@ -98,7 +116,7 @@ sudo bash deploy/install-ubuntu.sh --bundle ~/asset-data-bundle.tar.gz --http-on
 | ดู log / audit log | `docker compose logs -f server` |
 | สำรองฐานข้อมูล | `docker compose exec -T db pg_dump -U postgres -Fc assets > ~/assets_$(date +%F).dump` |
 | สำรองรูปภาพ | `tar -czf ~/uploads_$(date +%F).tar.gz -C data uploads` |
-| อัปเดตเวอร์ชันใหม่ | `git pull && docker compose up -d --build` แล้วรัน migration ใหม่ (ถ้ามี) ด้านล่าง |
+| อัปเดตเวอร์ชันใหม่ | `sudo bash deploy/update.sh` (ดูหัวข้อด้านบน) |
 | รัน migration กับฐานข้อมูลที่มีอยู่ | `docker compose exec -T db psql -U postgres -d assets -v ON_ERROR_STOP=1 < server/migrations/<ไฟล์>.sql` |
 | หยุด / เริ่มระบบ | `docker compose stop` / `docker compose start` |
 

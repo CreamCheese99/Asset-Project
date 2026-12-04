@@ -7,7 +7,7 @@ import autoTable from 'jspdf-autotable';
 import THSarabunNew from "./fonts/THSarabunNew-normal";
 import { logoImage } from "../image/logoBase64";
 import { formatMoney } from "../utils/format";
-import { ROLE_DEPARTMENT_STAFF } from "../constants/options";
+import { DEPARTMENT_SCOPED_ROLES, canEditAssets } from "../constants/options";
 
 const DataTable = ({ data, filteredData, handleDelete }) => {
   const [sortOrder, setSortOrder] = useState("asc");
@@ -24,8 +24,8 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
     setRoleId(userRoleId);
     setUserName(userUserName);
 
-    // ชื่อภาควิชาใช้เป็นหัวรายงาน PDF ของเจ้าหน้าที่ภาควิชา
-    if (userDeptId && userRoleId === ROLE_DEPARTMENT_STAFF) {
+    // ชื่อภาควิชาใช้เป็นหัวรายงาน PDF ของเจ้าหน้าที่ภาควิชา/อาจารย์
+    if (userDeptId && DEPARTMENT_SCOPED_ROLES.includes(userRoleId)) {
       API
         .get(`/department`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -49,14 +49,8 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
   useEffect(() => {
     let displayData = filteredData && filteredData.length > 0 ? filteredData : data;
 
-    if (roleId === "5") {
-      displayData = displayData.filter((item) =>
-        item.responsible_person
-          ? item.responsible_person.trim() === userName.trim()
-          : false
-      );
-    } else if (roleId === ROLE_DEPARTMENT_STAFF) {
-      // เจ้าหน้าที่ภาควิชา: เห็นเฉพาะข้อมูลของภาควิชาตนเอง
+    if (DEPARTMENT_SCOPED_ROLES.includes(roleId)) {
+      // เจ้าหน้าที่ภาควิชา/อาจารย์: เห็นเฉพาะข้อมูลของภาควิชาตนเอง
       const userDeptId = localStorage.getItem("departmentId")?.trim();
       displayData = displayData.filter(
         (item) => String(item.department_id) === String(userDeptId)
@@ -180,7 +174,7 @@ const DataTable = ({ data, filteredData, handleDelete }) => {
             "จำนวน",
             "ราคาต่อหน่วย",
             "หน่วยนับ",
-            "การใช้งาน",
+            "สภาพฯ",
             "ประเภทพัสดุ",
             "หมายเหตุ",
           
@@ -386,12 +380,16 @@ const exportPDFAllRow = () => {
                     <Link to={`/show-info/${encodeURIComponent(item.main_asset_id)}`} className="text-blue-500 hover:text-blue-700 bg-gray-100 rounded-lg p-2">
                       <FaEye />
                     </Link>
-                    <Link to={`/edit-info/${encodeURIComponent(item.main_asset_id)}`} className="text-yellow-500 hover:text-yellow-700 bg-gray-100 rounded-lg p-2">
-                      <FaEdit />
-                    </Link>
-                    <button className="text-red-500 hover:text-red-700 bg-gray-200 rounded-lg p-2" onClick={() => handleDelete(item.main_asset_id)}>
-                      <FaTrash />
-                    </button>
+                    {canEditAssets(roleId) && (
+                      <>
+                        <Link to={`/edit-info/${encodeURIComponent(item.main_asset_id)}`} className="text-yellow-500 hover:text-yellow-700 bg-gray-100 rounded-lg p-2">
+                          <FaEdit />
+                        </Link>
+                        <button className="text-red-500 hover:text-red-700 bg-gray-200 rounded-lg p-2" onClick={() => handleDelete(item.main_asset_id)}>
+                          <FaTrash />
+                        </button>
+                      </>
+                    )}
                     <button className="text-green-500 hover:text-green-700 bg-gray-200 rounded-lg p-2" onClick={() => exportPDF(item.main_asset_id)}>
                       <FaFilePdf />
                     </button>

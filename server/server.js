@@ -228,7 +228,7 @@ if (!Array.isArray(curriculumArray) || curriculumArray.length === 0) {
         asset_type,
         location_use,
         location_deliver,
-        usage,
+        status || usage || '', // ช่องการใช้งานถูกเอาออก: usage = สภาพการใช้งานครุภัณฑ์
         responsible_person,
         department_id,
         images[0] || null,
@@ -709,7 +709,7 @@ app.put('/api/mainasset/:id', async (req, res) => {
       asset_type,
       location_use,
       location_deliver,
-      usage,
+      status || usage || '', // ช่องการใช้งานถูกเอาออก: usage = สภาพการใช้งานครุภัณฑ์
       responsible_person,
       department_id,
       image1 || null,
@@ -780,14 +780,37 @@ app.post('/api/update-image', upload.single('image'), async (req, res) => {
 
   try {
     const imageColumn = ['image1', 'image2', 'image3', 'image4', 'image5'][index];
+    const old = await pool.query(`SELECT ${imageColumn} AS f FROM mainasset WHERE main_asset_id = $1`, [asset_id]);
     await pool.query(
       `UPDATE mainasset SET ${imageColumn} = $1 WHERE main_asset_id = $2`,
       [filename, asset_id]
     );
+    deleteStoredUpload(old.rows[0]?.f); // ลบรูปเดิมที่ถูกแทนที่
     res.json({ filename });
   } catch (err) {
+    removeUploadedFiles(req);
     console.error(err);
     res.status(500).send('อัปโหลดไม่สำเร็จ');
+  }
+});
+
+// ลบรูปครุภัณฑ์หลัก (slot 1-5)
+app.delete('/api/mainasset/:id/image/:slot', async (req, res) => {
+  const id = req.params.id;
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > 5) {
+    return res.status(400).json({ error: 'ตำแหน่งรูปภาพไม่ถูกต้อง (1-5)' });
+  }
+  if (!(await ensureAssetAccess(req, res, id))) return;
+  const column = `image${slot}`;
+  try {
+    const old = await pool.query(`SELECT ${column} AS f FROM mainasset WHERE main_asset_id = $1`, [id]);
+    await pool.query(`UPDATE mainasset SET ${column} = NULL WHERE main_asset_id = $1`, [id]);
+    deleteStoredUpload(old.rows[0]?.f);
+    res.json({ message: 'ลบรูปภาพแล้ว', column });
+  } catch (err) {
+    console.error('Error removing main asset image:', err);
+    res.status(500).json({ error: 'ลบรูปภาพไม่สำเร็จ' });
   }
 });
 
@@ -1370,6 +1393,91 @@ app.post("/api/users", async (req, res) => {
 
 
 
+// นำเข้าข้อมูลอาจารย์หลายรายการ (แอดมินเท่านั้น — ตรวจใน POLICIES)
+// body: { users: [{ user_name, user_email, department }] } โดย department เป็นรหัสหรือชื่อภาควิชา/หน่วยงาน
+// บทบาทถูกกำหนดเป็น "อาจารย์" เสมอ ไม่ว่าข้อมูลที่ส่งมาจะระบุอะไร
+const IMPORT_MAX_ROWS = 500;
+
+app.post("/api/users/import", async (req, res) => {
+  const rows = Array.isArray(req.body.users) ? req.body.users : null;
+  if (!rows || rows.length === 0) return res.status(400).json({ error: "ไม่พบข้อมูลที่จะนำเข้า" });
+  if (rows.length > IMPORT_MAX_ROWS) {
+    return res.status(400).json({ error: `นำเข้าได้ครั้งละไม่เกิน ${IMPORT_MAX_ROWS} รายการ` });
+  }
+
+  const client = await pool.connect();
+  try {
+    const [deptResult, existing] = await Promise.all([
+      client.query('SELECT department_id, department_name FROM department'),
+      client.query('SELECT LOWER(TRIM(user_email)) AS email FROM users'),
+    ]);
+    const deptById = new Map(deptResult.rows.map((d) => [String(d.department_id), d.department_id]));
+    const deptByName = new Map(deptResult.rows.map((d) => [String(d.department_name).trim().toLowerCase(), d.department_id]));
+    const takenEmails = new Set(existing.rows.map((r) => r.email));
+
+    const valid = [];
+    const skipped = [];
+    rows.forEach((row, i) => {
+      const rowNo = Number.isInteger(row?.row) ? row.row : i + 1;
+      const user_name = String(row?.user_name ?? '').trim();
+      const user_email = String(row?.user_email ?? '').trim().toLowerCase();
+      const deptKey = String(row?.department ?? '').trim();
+      const department_id = deptById.get(deptKey) ?? deptByName.get(deptKey.toLowerCase());
+
+      let reason = null;
+      if (!user_name) reason = 'ไม่มีชื่อผู้ใช้งาน';
+      else if (!EMAIL_RE.test(user_email)) reason = 'รูปแบบอีเมลไม่ถูกต้อง';
+      else if (!deptKey) reason = 'ไม่ได้ระบุภาควิชา/หน่วยงาน';
+      else if (department_id == null) reason = `ไม่พบภาควิชา/หน่วยงาน "${deptKey}"`;
+      else if (takenEmails.has(user_email)) reason = 'อีเมลนี้มีอยู่ในระบบแล้ว หรือซ้ำในไฟล์';
+
+      if (reason) {
+        skipped.push({ row: rowNo, user_name, user_email, reason });
+      } else {
+        takenEmails.add(user_email);
+        valid.push({ user_name, user_email, department_id });
+      }
+    });
+
+    const created = [];
+    if (valid.length > 0) {
+      await client.query('BEGIN');
+      for (const u of valid) {
+        const r = await client.query(
+          `INSERT INTO users (user_name, user_email, department_id, role_id)
+           VALUES ($1, $2, $3, $4) RETURNING user_id`,
+          [u.user_name, u.user_email, u.department_id, ROLES.TEACHER]
+        );
+        await client.query('INSERT INTO userrole (user_id, role_id) VALUES ($1, $2)', [r.rows[0].user_id, ROLES.TEACHER]);
+        created.push(r.rows[0].user_id);
+      }
+      await client.query('COMMIT');
+    }
+
+    const users = created.length
+      ? (await client.query(`
+          SELECT u.user_id, u.user_name, u.user_email, u.department_id, d.department_name, u.role_id, r.role_name
+          FROM users u
+          LEFT JOIN department d ON u.department_id = d.department_id
+          LEFT JOIN role r ON u.role_id = r.role_id
+          WHERE u.user_id = ANY($1::int[])
+          ORDER BY u.user_id
+        `, [created])).rows
+      : [];
+
+    res.status(201).json({ created: users, skipped });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error("Error importing users:", err);
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'มีอีเมลซ้ำกับข้อมูลในระบบ กรุณาลองใหม่อีกครั้ง' });
+    }
+    res.status(500).json({ error: "ไม่สามารถนำเข้าข้อมูลอาจารย์ได้" });
+  } finally {
+    client.release();
+  }
+});
+
 app.get("/api/users", async (req, res) => {
   try {
     const result = await pool.query(`
@@ -1439,6 +1547,72 @@ app.delete('/api/users/:id', async (req, res) => {
 });
 
 
+
+// แก้ไขข้อมูลผู้ใช้: ชื่อ, อีเมล, ภาควิชา/หน่วยงาน, บทบาท
+app.put('/api/users/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const user_name = String(req.body.user_name || '').trim();
+  const user_email = String(req.body.user_email || '').trim().toLowerCase();
+  const department_id = parseInt(req.body.department_id, 10);
+  const role_id = parseInt(req.body.role_id, 10);
+
+  if (!id) return res.status(400).json({ error: 'รหัสผู้ใช้ไม่ถูกต้อง' });
+  if (!user_name) return res.status(400).json({ error: 'กรุณากรอกชื่อผู้ใช้งาน' });
+  if (!EMAIL_RE.test(user_email)) return res.status(400).json({ error: 'รูปแบบอีเมลไม่ถูกต้อง' });
+  if (!department_id) return res.status(400).json({ error: 'กรุณาเลือกภาควิชา/หน่วยงาน' });
+  if (!role_id) return res.status(400).json({ error: 'กรุณาเลือกบทบาท' });
+
+  const client = await pool.connect();
+  try {
+    const t = await client.query('SELECT user_id, role_id FROM users WHERE user_id = $1', [id]);
+    if (t.rowCount === 0) return res.status(404).json({ error: 'ไม่พบผู้ใช้ที่ต้องการแก้ไข' });
+    const target = t.rows[0];
+    const isSelf = String(target.user_id) === String(req.user.id);
+
+    if (isSelf && String(role_id) !== String(target.role_id)) {
+      return res.status(403).json({ error: 'ไม่สามารถเปลี่ยนบทบาทของตนเองได้' });
+    }
+    if (req.user.role === ROLES.FACULTY_STAFF &&
+        (String(role_id) === ROLES.ADMIN || String(target.role_id) === ROLES.ADMIN)) {
+      return res.status(403).json({ error: 'เจ้าหน้าที่ประจำคณะไม่สามารถกำหนดหรือแก้ไขผู้ใช้ที่เป็นแอดมินได้' });
+    }
+
+    const [roleOk, deptOk, dup] = await Promise.all([
+      client.query('SELECT 1 FROM role WHERE role_id = $1', [role_id]),
+      client.query('SELECT 1 FROM department WHERE department_id = $1', [department_id]),
+      client.query('SELECT 1 FROM users WHERE LOWER(TRIM(user_email)) = $1 AND user_id <> $2', [user_email, id]),
+    ]);
+    if (roleOk.rowCount === 0) return res.status(400).json({ error: 'ไม่พบบทบาทที่เลือก' });
+    if (deptOk.rowCount === 0) return res.status(400).json({ error: 'ไม่พบภาควิชา/หน่วยงานที่เลือก' });
+    if (dup.rowCount > 0) return res.status(409).json({ error: `อีเมล ${user_email} มีอยู่ในระบบแล้ว` });
+
+    await client.query('BEGIN');
+    await client.query(
+      'UPDATE users SET user_name = $1, user_email = $2, department_id = $3, role_id = $4 WHERE user_id = $5',
+      [user_name, user_email, department_id, role_id, id]
+    );
+    await client.query('UPDATE userrole SET role_id = $1 WHERE user_id = $2', [role_id, id]);
+    await client.query('COMMIT');
+
+    const updated = await client.query(`
+      SELECT u.user_id, u.user_name, u.user_email, u.department_id, d.department_name, u.role_id, r.role_name
+      FROM users u
+      LEFT JOIN department d ON u.department_id = d.department_id
+      LEFT JOIN role r ON u.role_id = r.role_id
+      WHERE u.user_id = $1
+    `, [id]);
+    res.json({ message: 'บันทึกข้อมูลผู้ใช้สำเร็จ', user: updated.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error updating user:', err);
+    if (err.code === '23505') {
+      return res.status(409).json({ error: `อีเมล ${user_email} มีอยู่ในระบบแล้ว` });
+    }
+    res.status(500).json({ error: 'ไม่สามารถบันทึกข้อมูลผู้ใช้ได้' });
+  } finally {
+    client.release();
+  }
+});
 
 app.put('/api/users/:id/role', async (req, res) => {
   const id = parseInt(req.params.id, 10);

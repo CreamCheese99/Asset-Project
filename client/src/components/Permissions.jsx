@@ -1,20 +1,38 @@
 import React, { useState, useEffect } from "react";
-import { FaUserPlus, FaEdit, FaSave, FaTrash ,FaTimes} from "react-icons/fa";
+import { FaUserPlus, FaEdit, FaSave, FaTrash ,FaTimes, FaFileImport} from "react-icons/fa";
 import API from "../API";
+import TeacherImport from "./TeacherImport";
 
 const ADMIN_ROLE_ID = 2;
+
+// รหัสผู้ใช้ของตนเอง จาก payload ของ token (ใช้ล็อกช่องบทบาทของตนเอง; server ตรวจซ้ำ)
+const currentUserId = () => {
+  try {
+    const payload = (localStorage.getItem("token") || "").split(".")[1];
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    return String(JSON.parse(json).sub);
+  } catch {
+    return null;
+  }
+};
+
+const inputCls = "w-full border p-1.5 rounded-lg text-sm";
 
 const Permissions = () => {
   const myRoleId = localStorage.getItem("roleId");
   const isFacultyStaff = myRoleId === "3";
+  const isAdmin = myRoleId === String(ADMIN_ROLE_ID); // นำเข้าข้อมูลอาจารย์ได้เฉพาะแอดมิน (server ตรวจซ้ำ)
   // เจ้าหน้าที่ประจำคณะกำหนดบทบาทแอดมินไม่ได้ (server ตรวจซ้ำอีกชั้น)
   const assignableRoles = (list) =>
     isFacultyStaff ? list.filter((r) => Number(r.role_id) !== ADMIN_ROLE_ID) : list;
   const canManage = (user) => !(isFacultyStaff && Number(user.role_id) === ADMIN_ROLE_ID);
   const [users, setUsers] = useState([]);
   const [editingId, setEditingId] = useState(null);
-  const [tempRole, setTempRole] = useState({});
+  const [editForm, setEditForm] = useState(null); // ข้อมูลในแถวที่กำลังแก้ไข
+  const [savingEdit, setSavingEdit] = useState(false);
+  const myUserId = currentUserId();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
 
   const [newUser, setNewUser] = useState({
     user_name: "",
@@ -80,47 +98,55 @@ const Permissions = () => {
   }, []);
 
   
-  const handleEdit = (id, currentRoleId) => {
-    console.log(id,currentRoleId);
-    setEditingId(id);
-    setTempRole({ ...tempRole, [id]: currentRoleId }); // ใช้ role_id
+  const handleEdit = (user) => {
+    setEditingId(user.user_id);
+    setEditForm({
+      user_name: user.user_name || "",
+      user_email: user.user_email || "",
+      department_id: user.department_id != null ? String(user.department_id) : "",
+      role_id: user.role_id != null ? String(user.role_id) : "",
+    });
   };
 
+  const setEdit = (name, value) => setEditForm((prev) => ({ ...prev, [name]: value }));
+
   const handleSave = async (id) => {
+    const f = {
+      ...editForm,
+      user_name: editForm.user_name.trim(),
+      user_email: editForm.user_email.trim().toLowerCase(),
+    };
+    if (!f.user_name || !f.user_email || !f.department_id || !f.role_id) {
+      alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.user_email)) {
+      alert("รูปแบบอีเมลไม่ถูกต้อง");
+      return;
+    }
+    if (users.some((u) => u.user_id !== id && (u.user_email || "").trim().toLowerCase() === f.user_email)) {
+      alert(`อีเมล ${f.user_email} มีอยู่ในระบบแล้ว`);
+      return;
+    }
+
+    setSavingEdit(true);
     try {
-      const selectedRoleId = tempRole[id];
-      if (!selectedRoleId || selectedRoleId === "choose") {
-        alert("กรุณาเลือกบทบาทก่อนบันทึก");
-        return;
-      }
-  
-      // ใช้ id ที่รับมาแทน userId ที่ไม่มีใน scope
-      await API.put(`/users/${id}/role`, {
-        role_id: selectedRoleId,
-      });
-  
-      setUsers(users.map(user =>
-        user.user_id === id
-          ? {
-              ...user,
-              role_id: parseInt(selectedRoleId, 10),
-              role_name: roles.find(role => role.role_id === parseInt(selectedRoleId))?.role_name || user.role_name,
-            }
-          : user
-      ));
-  
+      const res = await API.put(`/users/${id}`, f);
+      setUsers(users.map((u) => (u.user_id === id ? { ...u, ...res.data.user } : u)));
       setEditingId(null);
-      alert("บันทึกบทบาทสำเร็จ!");
+      setEditForm(null);
+      alert("บันทึกข้อมูลผู้ใช้สำเร็จ");
     } catch (err) {
-      console.error("Error saving user role:", err);
-      alert(err.response?.data?.message || err.response?.data?.error || "ไม่สามารถบันทึกบทบาทได้");
+      console.error("Error saving user:", err);
+      alert(err.response?.data?.error || err.response?.data?.message || "ไม่สามารถบันทึกข้อมูลผู้ใช้ได้");
+    } finally {
+      setSavingEdit(false);
     }
   };
-  
-  
-  
+
   const handleCancelEdit = () => {
     setEditingId(null); // ยกเลิกการแก้ไข
+    setEditForm(null);
   };
   
 
@@ -208,13 +234,24 @@ const Permissions = () => {
   return (
     <div className="container mx-auto p-4 bg-white rounded-lg shadow-md rounded-xl">
       <h2 className="text-2xl font-bold mb-4 text-gray-700">จัดการสิทธิ์ผู้ใช้งาน</h2>
-      <button
-        className="flex items-center bg-blue-400 text-white px-4 py-2 rounded-full mb-4 hover:bg-blue-500"
-        onClick={() => setIsModalOpen(true)}
-      >
-        <FaUserPlus className="mr-2" />
-        เพิ่มผู้ใช้
-      </button>
+      <div className="flex flex-wrap gap-2 mb-4">
+        <button
+          className="flex items-center bg-blue-400 text-white px-4 py-2 rounded-full hover:bg-blue-500"
+          onClick={() => setIsModalOpen(true)}
+        >
+          <FaUserPlus className="mr-2" />
+          เพิ่มผู้ใช้
+        </button>
+        {isAdmin && (
+          <button
+            className="flex items-center bg-green-500 text-white px-4 py-2 rounded-full hover:bg-green-600"
+            onClick={() => setIsImportOpen(true)}
+          >
+            <FaFileImport className="mr-2" />
+            นำเข้าข้อมูลอาจารย์
+          </button>
+        )}
+      </div>
 
       {isLoading ? (
         <div>กำลังโหลด...</div>
@@ -232,29 +269,65 @@ const Permissions = () => {
           <tbody>
             {users.map((user) => (
               <tr key={user.user_id} className="border-t border-gray-300">
-                <td className="py-2">{user.user_name}</td>
-                <td className="py-2">{user.user_email}</td>
-                <td className="py-2">{user.department_name}</td>
-                <td className="py-2">
-                  {editingId === user.user_id ? ( 
-                    <select
-                    className="w-full border p-2 rounded-xl mb-4"
-                    value={tempRole[user.user_id] || user.role_id}
-                    onChange={(e) => setTempRole({ ...tempRole, [user.user_id]: e.target.value })}
-                  >
-                  
-                      <option value="choose">เลือกบทบาท</option>
-                      {assignableRoles(roles).map((role) => (
-                        <option key={role.role_id} value={role.role_id}>
-                          {role.role_name}
-                        </option>
-                      ))}
-                    </select>
-             
-                  ) : ( 
-                    user.role_name
-                  )}
-                </td>
+                {editingId === user.user_id && editForm ? (
+                  <>
+                    <td className="py-2 pr-2">
+                      <input
+                        type="text"
+                        className={inputCls}
+                        value={editForm.user_name}
+                        onChange={(e) => setEdit("user_name", e.target.value)}
+                        placeholder="ชื่อผู้ใช้งาน"
+                      />
+                    </td>
+                    <td className="py-2 pr-2">
+                      <input
+                        type="email"
+                        className={inputCls}
+                        value={editForm.user_email}
+                        onChange={(e) => setEdit("user_email", e.target.value)}
+                        placeholder="อีเมล"
+                      />
+                    </td>
+                    <td className="py-2 pr-2">
+                      <select
+                        className={inputCls}
+                        value={editForm.department_id}
+                        onChange={(e) => setEdit("department_id", e.target.value)}
+                      >
+                        <option value="">เลือกภาควิชา/หน่วยงาน</option>
+                        {department.map((dept) => (
+                          <option key={dept.department_id} value={dept.department_id}>
+                            {dept.department_name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2 pr-2">
+                      <select
+                        className={inputCls}
+                        value={editForm.role_id}
+                        onChange={(e) => setEdit("role_id", e.target.value)}
+                        disabled={String(user.user_id) === myUserId}
+                        title={String(user.user_id) === myUserId ? "ไม่สามารถเปลี่ยนบทบาทของตนเองได้" : ""}
+                      >
+                        <option value="">เลือกบทบาท</option>
+                        {(String(user.user_id) === myUserId ? roles : assignableRoles(roles)).map((role) => (
+                          <option key={role.role_id} value={role.role_id}>
+                            {role.role_name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td className="py-2">{user.user_name}</td>
+                    <td className="py-2">{user.user_email}</td>
+                    <td className="py-2">{user.department_name}</td>
+                    <td className="py-2">{user.role_name}</td>
+                  </>
+                )}
 
                 
                 <td className="py-2 flex space-x-2">
@@ -266,6 +339,8 @@ const Permissions = () => {
                     <>
                       <button
                         onClick={() => handleSave(user.user_id)} // บันทึกการเปลี่ยนแปลง
+                        disabled={savingEdit}
+                        title="บันทึก"
                         className="text-blue-500 hover:text-blue-700 bg-gray-100 rounded-lg p-2"
                       >
                         <FaSave />
@@ -279,7 +354,8 @@ const Permissions = () => {
                       </>
                     ) : (
                       <button
-                        onClick={() => handleEdit(user.user_id, user.role_id)}
+                        onClick={() => handleEdit(user)}
+                        title="แก้ไข"
                          className="text-yellow-500 hover:text-yellow-700 bg-gray-100 rounded-lg p-2"
                       >
                         <FaEdit />
@@ -299,6 +375,15 @@ const Permissions = () => {
             ))}
           </tbody>
         </table>
+      )}
+
+      {isImportOpen && (
+        <TeacherImport
+          department={department}
+          users={users}
+          onImported={(created) => setUsers((prev) => [...prev, ...created])}
+          onClose={() => setIsImportOpen(false)}
+        />
       )}
 
       {isModalOpen && (

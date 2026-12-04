@@ -10,7 +10,7 @@ import {
   statusSummary,
   statusByDepartmentCharts,
 } from "../components/dashboardUtils";
-import { isDepartmentStaff } from "../constants/options";
+import { isDepartmentScoped } from "../constants/options";
 import { formatNumber } from "../utils/format";
 
 const EMPTY_FILTERS = { department: "", assetStatus: "", fund: "", year: "" };
@@ -23,7 +23,7 @@ const FILTER_LABELS = {
 };
 
 const Home = () => {
-  const staff = isDepartmentStaff();
+  const staff = isDepartmentScoped();
   const userDepartmentId = localStorage.getItem("departmentId");
 
   const [rawData, setRawData] = useState(null);

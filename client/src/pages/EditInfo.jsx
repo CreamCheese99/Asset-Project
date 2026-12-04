@@ -3,6 +3,7 @@ import API from "../API";
 import { useParams, useNavigate } from "react-router-dom";
 import Breadcrumb7 from "../components/Breadcrumb7";
 import ActionButtons3 from "../components/ActionButtons3";
+import { useImageLightbox } from "../components/ImageLightbox";
 import { FaEdit, FaTrash } from "react-icons/fa";
 import {
   SubAssetImageFields,
@@ -15,11 +16,11 @@ import {
   DEPARTMENT_LABEL,
   CONDITION_LABEL,
   CONDITION_OPTIONS,
-  USAGE_OPTIONS,
+  CONDITION_COLUMN,
   BUDGET_TYPE_OPTIONS,
   COUNTING_UNIT_OPTIONS,
   withCurrent,
-  isDepartmentStaff,
+  isDepartmentScoped,
   canEditAssets,
 } from "../constants/options";
 import {
@@ -62,7 +63,7 @@ const EditInfo = () => {
   const navigate = useNavigate();
   const roleId = localStorage.getItem("roleId");
   const userDepartmentId = localStorage.getItem("departmentId");
-  const staff = isDepartmentStaff();
+  const staff = isDepartmentScoped();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -83,7 +84,7 @@ const EditInfo = () => {
   const [savingSub, setSavingSub] = useState(false);
 
   // รูปภาพขยาย
-  const [selectedImage, setSelectedImage] = useState(null);
+  const [openLightbox, lightbox] = useImageLightbox();
 
   useEffect(() => {
     if (!id) {
@@ -178,6 +179,17 @@ const EditInfo = () => {
         console.error("อัปโหลดรูปภาพไม่สำเร็จ", err);
         alert("อัปโหลดรูปภาพไม่สำเร็จ");
       });
+  };
+
+  const handleImageRemove = async (index) => {
+    if (!window.confirm(`ต้องการลบรูปภาพ ${index + 1} ใช่หรือไม่? (ลบแล้วกู้คืนไม่ได้)`)) return;
+    try {
+      await API.delete(`/mainasset/${encodeURIComponent(id)}/image/${index + 1}`);
+      handleChange(`image${index + 1}`, null);
+    } catch (err) {
+      console.error("ลบรูปภาพไม่สำเร็จ", err);
+      alert(err.response?.data?.error || "ลบรูปภาพไม่สำเร็จ");
+    }
   };
 
   /* ***************** พัสดุย่อย ***************** */
@@ -304,6 +316,8 @@ const EditInfo = () => {
   );
 
   const images = [1, 2, 3, 4, 5].map((n) => mainAsset[`image${n}`]);
+  const imageUrls = images.filter(Boolean).map(uploadsUrl);
+  const openMainImage = (img) => openLightbox(imageUrls, imageUrls.indexOf(uploadsUrl(img)));
 
   const textField = (label, name, props = {}) => (
     <div>
@@ -411,7 +425,6 @@ const EditInfo = () => {
             {textField("ชื่อสินทรัพย์", "main_asset_name")}
             {selectField("ประเภทสินทรัพย์", "asset_type", assetTypeNames)}
             {textField("สถานที่ใช้งาน", "location_use")}
-            {selectField("การใช้งาน", "usage", USAGE_OPTIONS)}
             {textField("สถานที่ส่งมอบ", "location_deliver")}
             {textField("ผู้รับผิดชอบ", "responsible_person")}
             {textField("จำนวน", "quantity", {
@@ -431,8 +444,9 @@ const EditInfo = () => {
                     <img
                       src={uploadsUrl(img)}
                       alt={`รูปภาพ ${index + 1}`}
-                      className="w-full h-40 object-cover rounded cursor-pointer"
-                      onClick={() => setSelectedImage(img)}
+                      title="คลิกเพื่อดูรูปขนาดใหญ่"
+                      className="w-full h-40 object-cover rounded cursor-zoom-in"
+                      onClick={() => openMainImage(img)}
                     />
                   ) : (
                     <p className="text-sm text-gray-500 text-center">ไม่มีรูปภาพ</p>
@@ -441,27 +455,27 @@ const EditInfo = () => {
                     <input
                       type="file"
                       accept="image/*"
-                      onChange={(e) => handleImageChange(e, index)}
+                      onChange={(e) => {
+                        handleImageChange(e, index);
+                        e.target.value = ""; // เลือกไฟล์เดิมซ้ำได้
+                      }}
                       className="mt-2 w-full text-sm"
                     />
+                  )}
+                  {editable && img && (
+                    <button
+                      type="button"
+                      className="mt-1 text-sm text-red-600 hover:underline"
+                      onClick={() => handleImageRemove(index)}
+                    >
+                      ลบรูป
+                    </button>
                   )}
                 </div>
               ))}
             </div>
 
-            {selectedImage && (
-              <div
-                className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50"
-                onClick={() => setSelectedImage(null)}
-              >
-                <div className="relative max-w-4xl w-full px-4" onClick={(e) => e.stopPropagation()}>
-                  <button className="absolute top-2 right-2 text-white text-2xl" onClick={() => setSelectedImage(null)}>
-                    &times;
-                  </button>
-                  <img src={uploadsUrl(selectedImage)} alt="ขยายรูป" className="w-full max-h-[90vh] object-contain rounded" />
-                </div>
-              </div>
-            )}
+            {lightbox}
           </div>
         </div>
 
@@ -580,14 +594,14 @@ const EditInfo = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-gray-700 text-sm mb-2">การใช้งาน</label>
+                    <label className="block text-gray-700 text-sm mb-2">{CONDITION_LABEL}</label>
                     <select
                       className="w-full border-2 border-blue-100 rounded-xl p-2"
                       value={subForm.status}
                       onChange={(e) => setSub("status", e.target.value)}
                     >
                       <option value="">-- กรุณาเลือก --</option>
-                      {withCurrent(USAGE_OPTIONS, subForm.status).map((opt) => (
+                      {withCurrent(CONDITION_OPTIONS, subForm.status).map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
                       ))}
                     </select>
@@ -634,7 +648,7 @@ const EditInfo = () => {
                 <th className="border px-4 py-2">ราคาต่อหน่วย (บาท)</th>
                 <th className="border px-4 py-2">จำนวน</th>
                 <th className="border px-4 py-2">หน่วยนับ</th>
-                <th className="border px-4 py-2">การใช้งาน</th>
+                <th className="border px-4 py-2" title={CONDITION_LABEL}>{CONDITION_COLUMN}</th>
                 <th className="border px-4 py-2">หมายเหตุ</th>
                 {canEditMain && <th className="border px-4 py-2">จัดการ</th>}
               </tr>
@@ -645,7 +659,7 @@ const EditInfo = () => {
                   <tr key={item.sub_asset_id} className="text-center">
                     <td className="border px-4 py-2">{item.sub_asset_code || "-"}</td>
                     <td className="border px-4 py-2">{item.sub_asset_name}</td>
-                    <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={setSelectedImage} /></td>
+                    <td className="border px-2 py-2"><SubAssetThumbs item={item} onOpen={openLightbox} /></td>
                     <td className="border px-4 py-2">{item.type_sub_asset}</td>
                     <td className="border px-4 py-2">{item.details}</td>
                     <td className="border px-4 py-2 text-right">{formatMoney(item.unit_price)}</td>

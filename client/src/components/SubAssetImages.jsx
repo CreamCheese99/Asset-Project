@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import API from "../API";
 import { uploadsUrl } from "../utils/format";
+import { useImageLightbox } from "./ImageLightbox";
 
 // รูปภาพของพัสดุย่อย 2 รูป (คอลัมน์ subasset.image1, image2)
 export const SUB_IMAGE_SLOTS = [1, 2];
@@ -60,6 +61,10 @@ export function SubAssetImageFields({ images, onChange, labelClassName = "block 
     onChange({ ...images, [slot]: { ...images[slot], ...patch } });
   };
 
+  const [openLightbox, lightbox] = useImageLightbox();
+  const shownOf = (s) => s.preview || (!s.remove && s.existing ? uploadsUrl(s.existing) : null);
+  const allShown = SUB_IMAGE_SLOTS.map((slot) => shownOf(images[slot])).filter(Boolean);
+
   const pick = (slot, file) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -77,14 +82,20 @@ export function SubAssetImageFields({ images, onChange, labelClassName = "block 
     <>
       {SUB_IMAGE_SLOTS.map((slot) => {
         const s = images[slot];
-        const shown = s.preview || (!s.remove && s.existing ? uploadsUrl(s.existing) : null);
+        const shown = shownOf(s);
         return (
           <div key={slot}>
             <label className={labelClassName}>รูปภาพ {slot}</label>
             <div className="flex items-start gap-3">
               <div className="w-24 h-24 border rounded-lg bg-gray-50 flex items-center justify-center overflow-hidden shrink-0">
                 {shown ? (
-                  <img src={shown} alt={`รูปภาพ ${slot}`} className="w-full h-full object-cover" />
+                  <img
+                    src={shown}
+                    alt={`รูปภาพ ${slot}`}
+                    title="คลิกเพื่อดูรูปขนาดใหญ่"
+                    className="w-full h-full object-cover cursor-zoom-in"
+                    onClick={() => openLightbox(allShown, allShown.indexOf(shown))}
+                  />
                 ) : (
                   <span className="text-xs text-gray-400">ไม่มีรูป</span>
                 )}
@@ -98,6 +109,15 @@ export function SubAssetImageFields({ images, onChange, labelClassName = "block 
                     e.target.value = ""; // เลือกไฟล์เดิมซ้ำได้
                   }}
                 />
+                {shown && (
+                  <button
+                    type="button"
+                    className="self-start text-blue-600 hover:underline"
+                    onClick={() => openLightbox(allShown, allShown.indexOf(shown))}
+                  >
+                    ดูรูปใหญ่
+                  </button>
+                )}
                 {(s.file || (s.existing && !s.remove)) && (
                   <button
                     type="button"
@@ -115,23 +135,26 @@ export function SubAssetImageFields({ images, onChange, labelClassName = "block 
           </div>
         );
       })}
+      {lightbox}
     </>
   );
 }
 
-// รูปย่อในตาราง (คลิกเพื่อดูรูปใหญ่)
+// รูปย่อในตาราง (คลิกเพื่อดูรูปใหญ่) — onOpen(urls, index)
 export function SubAssetThumbs({ item, onOpen }) {
   const files = SUB_IMAGE_SLOTS.map((slot) => item[`image${slot}`]).filter(Boolean);
+  const urls = files.map(uploadsUrl);
   if (files.length === 0) return <span className="text-gray-400">-</span>;
   return (
     <div className="flex gap-1 justify-center">
-      {files.map((f) => (
+      {files.map((f, i) => (
         <img
           key={f}
-          src={uploadsUrl(f)}
+          src={urls[i]}
           alt="รูปพัสดุย่อย"
-          className="w-10 h-10 object-cover rounded cursor-pointer border"
-          onClick={() => onOpen && onOpen(f)}
+          title="คลิกเพื่อดูรูปขนาดใหญ่"
+          className="w-10 h-10 object-cover rounded cursor-zoom-in border"
+          onClick={() => onOpen && onOpen(urls, i)}
         />
       ))}
     </div>

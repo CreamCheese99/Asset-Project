@@ -88,6 +88,7 @@ const POLICIES = [
   [WRITE, /^\/subasset/, ASSET_EDITORS],
   [WRITE, /^\/department/, MASTER_DATA_EDITORS],
   [WRITE, /^\/asset_type/, MASTER_DATA_EDITORS],
+  [WRITE, /^\/users\/import$/, [ROLES.ADMIN]], // นำเข้าข้อมูลอาจารย์: เฉพาะแอดมิน (ต้องอยู่ก่อนกฎ /users)
   [['GET', ...WRITE], /^\/users/, USER_MANAGERS],
 ];
 
@@ -99,9 +100,13 @@ function authorize(req, res, next) {
   next();
 }
 
-// เจ้าหน้าที่ภาควิชาเข้าถึงได้เฉพาะภาควิชาตนเอง -> คืน department_id ที่ต้องจำกัด (หรือ null = ไม่จำกัด)
+// เจ้าหน้าที่ภาควิชาและอาจารย์เข้าถึงได้เฉพาะภาควิชาตนเอง (อาจารย์ดูได้อย่างเดียว: ไม่อยู่ใน ASSET_EDITORS)
+const DEPARTMENT_SCOPED_ROLES = [ROLES.DEPARTMENT_STAFF, ROLES.TEACHER];
+// ผู้ใช้กลุ่มนี้ที่ไม่มีภาควิชา -> ใช้ค่าที่ไม่ตรงกับภาควิชาใดเลย (ไม่เห็นข้อมูล) แทนที่จะเห็นทั้งหมด
+const NO_DEPARTMENT = '-1';
+// คืน department_id ที่ต้องจำกัด (หรือ null = ไม่จำกัด)
 const scopedDepartment = (user) =>
-  user && user.role === ROLES.DEPARTMENT_STAFF ? user.dept : null;
+  user && DEPARTMENT_SCOPED_ROLES.includes(user.role) ? (user.dept ?? NO_DEPARTMENT) : null;
 
 const canAccessDepartment = (user, departmentId) => {
   const scope = scopedDepartment(user);

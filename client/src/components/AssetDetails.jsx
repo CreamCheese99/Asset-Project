@@ -1,12 +1,17 @@
 import React, { useState, useEffect } from "react";
 import API from "../API";
 import "../css/AssetDetails.css"; // นำเข้าไฟล์ CSS
-import { USAGE_OPTIONS, withCurrent } from "../constants/options";
+import { useImageLightbox } from "./ImageLightbox";
 
 const AssetDetails = ({ value, onChange }) => {
   const [images, setImages] = useState([null, null, null, null, null]);
   const [previewImages, setPreviewImages] = useState([null, null, null, null, null]);
   const [assetType, setAssetType] = useState([]);
+  const [openLightbox, lightbox] = useImageLightbox();
+  const openPreview = (index) => {
+    const shown = previewImages.filter(Boolean);
+    openLightbox(shown, shown.indexOf(previewImages[index]));
+  };
 
   const handleImageChange = (e, index) => {
     const file = e.target.files[0];
@@ -96,19 +101,7 @@ const AssetDetails = ({ value, onChange }) => {
           />
         </div>
 
-        <div>
-          <label className="input-label">การใช้งาน</label>
-          <select
-            className="select-field"
-            value={value.usage || ""}
-            onChange={(e) => onChange("usage", e.target.value)}
-          >
-            <option value="">-- กรุณาเลือก --</option>
-            {withCurrent(USAGE_OPTIONS, value.usage).map((opt) => (
-              <option key={opt} value={opt}>{opt}</option>
-            ))}
-          </select>
-        </div>
+        {/* ช่อง "การใช้งาน" เอาออกแล้ว: ใช้ "สภาพการใช้งานครุภัณฑ์" ด้านบนช่องเดียว */}
 
         <div>
           <label className="input-label">สถานที่ส่งมอบ</label>
@@ -158,12 +151,19 @@ const AssetDetails = ({ value, onChange }) => {
             />
             {previewImages[index] && (
               <div className="mt-4">
-                <img src={previewImages[index]} alt={`Asset ${index + 1}`} className="preview-img" />
+                <img
+                  src={previewImages[index]}
+                  alt={`Asset ${index + 1}`}
+                  title="คลิกเพื่อดูรูปขนาดใหญ่"
+                  className="preview-img cursor-zoom-in"
+                  onClick={() => openPreview(index)}
+                />
               </div>
             )}
           </div>
         ))}
       </div>
+      {lightbox}
     </div>
   );
 };
