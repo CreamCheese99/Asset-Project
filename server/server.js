@@ -42,10 +42,15 @@ app.use(bodyParser.urlencoded({ limit: "1mb", extended: true }));
 // ทุกเส้นทาง /api ต้องเข้าสู่ระบบ (ยกเว้น /api/login, /api/app-mode) และผ่านนโยบายสิทธิ์
 app.use('/api', auditLog, authenticate, authorize);
 
+// โฟลเดอร์เก็บรูปที่อัปโหลด: อิงตำแหน่งไฟล์ server.js (ไม่ขึ้นกับโฟลเดอร์ที่สั่งรัน)
+// ใช้ทั้งตอนบันทึก (multer) และตอนแสดงผล (/uploads) ให้เป็นที่เดียวกันเสมอ
+const UPLOAD_DIR = require('path').join(__dirname, 'uploads');
+require('fs').mkdirSync(UPLOAD_DIR, { recursive: true });
+
 // กำหนดการจัดเก็บไฟล์โดยใช้ multer
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, 'uploads/'); // กำหนดโฟลเดอร์เก็บไฟล์
+    cb(null, UPLOAD_DIR);
   },
   filename: function (req, file, cb) {
     // ไม่ใช้ชื่อไฟล์จากผู้ใช้ (ป้องกัน path traversal / ชื่อไฟล์แปลก) ใช้ timestamp + สุ่ม + นามสกุลที่อนุญาต
@@ -87,6 +92,11 @@ async function ensureAssetAccess(req, res, mainAssetId) {
 
 // ลบไฟล์ที่ multer บันทึกไว้แล้ว เมื่อคำขอนั้นบันทึกข้อมูลไม่สำเร็จ
 const fs = require('fs');
+function deleteStoredUpload(filename) {
+  if (!filename) return;
+  fs.unlink(require('path').join(UPLOAD_DIR, require('path').basename(String(filename))), () => {});
+}
+
 function removeUploadedFiles(req) {
   const files = req.file ? [req.file] : Object.values(req.files || {}).flat();
   files.forEach((f) => fs.unlink(f.path, () => {}));
@@ -404,7 +414,7 @@ app.get('/api/fiscal-years', async (req, res) => {
 
 
 const path = require('path');  // เพิ่มบรรทัดนี้
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(UPLOAD_DIR));
 app.get("/api/mainasset/:id", async (req, res) => {
   try {
     const encodedId = req.params.id;
@@ -425,7 +435,7 @@ app.get("/api/mainasset/:id", async (req, res) => {
       return res.status(403).json({ message: "คุณไม่มีสิทธิ์เข้าถึงข้อมูลของภาควิชา/หน่วยงานอื่น" });
     }
 
-    const subAssetQuery = `SELECT * FROM public.subasset WHERE main_asset_id = $1`;
+    const subAssetQuery = `SELECT * FROM public.subasset WHERE main_asset_id = $1 ORDER BY sub_asset_id`;
     const subAssetResult = await pool.query(subAssetQuery, [id]);
 
     res.json({
@@ -848,7 +858,7 @@ app.get('/api/subasset/:mainAssetId', async (req, res) => {
   if (!(await ensureAssetAccess(req, res, mainAssetId))) return;
   try {
     const result = await pool.query(
-      'SELECT * FROM subasset WHERE main_asset_id = $1',
+      'SELECT * FROM subasset WHERE main_asset_id = $1 ORDER BY sub_asset_id',
       [mainAssetId]
     );
     res.json(result.rows);
@@ -874,14 +884,70 @@ app.delete('/api/subasset/:id', async (req, res) => {
   if (!id) return res.status(400).json({ error: 'Invalid sub_asset_id' });
   if (!(await ensureSubAssetAccess(req, res, id))) return;
   try {
-    const result = await pool.query('DELETE FROM public."subasset" WHERE sub_asset_id = $1', [id]);
+    const result = await pool.query(
+      'DELETE FROM public."subasset" WHERE sub_asset_id = $1 RETURNING image1, image2', [id]
+    );
     if(result.rowCount === 0){
       return res.status(404).json({ error: 'Sub asset not found' });
     }
+    deleteStoredUpload(result.rows[0].image1);
+    deleteStoredUpload(result.rows[0].image2);
     res.status(200).json({ message: 'Sub asset deleted successfully' });
   } catch (error) {
     console.error("Error deleting sub asset:", error);
     res.status(500).json({ error: 'Error deleting sub asset' });
+  }
+});
+
+// รูปภาพพัสดุย่อย 2 ช่อง: slot 1 -> image1, slot 2 -> image2
+const SUB_IMAGE_COLUMNS = { 1: 'image1', 2: 'image2' };
+
+// อัปโหลด/แทนที่รูปพัสดุย่อย (multipart: image, slot)
+app.post('/api/subasset/:id/image', upload.single('image'), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const column = SUB_IMAGE_COLUMNS[Number(req.body.slot)];
+
+  if (!req.file) {
+    return res.status(400).json({ error: 'กรุณาเลือกไฟล์รูปภาพ' });
+  }
+  if (!id || !column) {
+    removeUploadedFiles(req);
+    return res.status(400).json({ error: 'ตำแหน่งรูปภาพไม่ถูกต้อง (slot 1 หรือ 2)' });
+  }
+  if (!(await ensureSubAssetAccess(req, res, id))) {
+    removeUploadedFiles(req);
+    return;
+  }
+
+  try {
+    const old = await pool.query(`SELECT ${column} AS f FROM subasset WHERE sub_asset_id = $1`, [id]);
+    await pool.query(`UPDATE subasset SET ${column} = $1 WHERE sub_asset_id = $2`, [req.file.filename, id]);
+    deleteStoredUpload(old.rows[0]?.f); // ลบรูปเดิมที่ถูกแทนที่
+    res.json({ filename: req.file.filename, column });
+  } catch (err) {
+    removeUploadedFiles(req);
+    console.error('Error uploading sub asset image:', err);
+    res.status(500).json({ error: 'อัปโหลดรูปภาพไม่สำเร็จ' });
+  }
+});
+
+// ลบรูปพัสดุย่อย
+app.delete('/api/subasset/:id/image/:slot', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const column = SUB_IMAGE_COLUMNS[Number(req.params.slot)];
+  if (!id || !column) {
+    return res.status(400).json({ error: 'ตำแหน่งรูปภาพไม่ถูกต้อง (slot 1 หรือ 2)' });
+  }
+  if (!(await ensureSubAssetAccess(req, res, id))) return;
+
+  try {
+    const old = await pool.query(`SELECT ${column} AS f FROM subasset WHERE sub_asset_id = $1`, [id]);
+    await pool.query(`UPDATE subasset SET ${column} = NULL WHERE sub_asset_id = $1`, [id]);
+    deleteStoredUpload(old.rows[0]?.f);
+    res.json({ message: 'ลบรูปภาพแล้ว', column });
+  } catch (err) {
+    console.error('Error removing sub asset image:', err);
+    res.status(500).json({ error: 'ลบรูปภาพไม่สำเร็จ' });
   }
 });
 
