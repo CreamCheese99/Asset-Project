@@ -98,7 +98,7 @@ const SearchForm = ({ onFilter }) => {
 
 
   return (
-    <div className="bg-white mt-6 p-6 rounded-2xl shadow-lg">
+    <div className="bg-white mt-4 p-6 rounded-2xl shadow-lg">
       {/* ฟอร์มกรองข้อมูล */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
            {/* ปีงบประมาณ */}

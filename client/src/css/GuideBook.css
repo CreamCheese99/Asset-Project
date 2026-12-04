@@ -1,6 +1,6 @@
 .guidebook-container {
   max-width: 960px;
-  margin: 40px auto;
+  margin: 0 auto 40px; /* ไม่เว้นด้านบนเพิ่ม (Layout เว้นให้ 32px แล้ว) */
   padding: 20px;
   font-family: 'Prompt', sans-serif;
   background-color: rgb(249, 253, 252);
