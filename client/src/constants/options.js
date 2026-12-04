@@ -28,7 +28,6 @@ export const BUDGET_TYPE_OPTIONS = [
   "เงินรายได้",
   "เงินงบประมาณ",
   "เงินสะสมคลัง",
-  "เงินคงคลัง",
 ];
 
 export const COUNTING_UNIT_OPTIONS = [

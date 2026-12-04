@@ -638,15 +638,31 @@ app.put('/api/mainasset/:id', async (req, res) => {
     image5,
     quantity,
   } = req.body;
-  // ใช้รหัสจาก URL เท่านั้น (ไม่เชื่อ main_asset_id ใน body)
+  // ตรวจสิทธิ์จากรหัสเดิมใน URL เสมอ; main_asset_id ใน body = รหัสใหม่ (ถ้าต้องการเปลี่ยน)
   const assetId = decodeURIComponent(req.params.id);
+  const newId = String(main_asset_id ?? assetId).trim();
 
+  if (!newId) {
+    return res.status(400).json({ error: 'กรุณากรอกรหัสทรัพย์สิน' });
+  }
+  if (newId.length > 100) {
+    return res.status(400).json({ error: 'รหัสทรัพย์สินยาวเกินไป' });
+  }
   if (!(await ensureAssetAccess(req, res, assetId))) return;
   if (!canAccessDepartment(req.user, department_id)) {
     return res.status(403).json({ error: 'ไม่สามารถย้ายครุภัณฑ์ไปภาควิชา/หน่วยงานอื่นได้' });
   }
+  const renaming = newId !== assetId;
+  if (renaming) {
+    const dup = await pool.query('SELECT 1 FROM mainasset WHERE main_asset_id = $1', [newId]);
+    if (dup.rowCount > 0) {
+      return res.status(409).json({ error: `รหัสทรัพย์สิน ${newId} มีอยู่แล้ว` });
+    }
+  }
 
+  const client = await pool.connect();
   try {
+    await client.query('BEGIN');
     // สร้างคำสั่ง SQL สำหรับการอัปเดตข้อมูล
     const query = `
       UPDATE mainasset SET
@@ -655,7 +671,7 @@ app.put('/api/mainasset/:id', async (req, res) => {
         fiscal_year = $3,
         date_received = $4,
         budget_limit = $5,
-        averange_price = $6,
+        averange_price = COALESCE($6, averange_price),
         budget_type = $7,
         asset_type = $8,
         location_use = $9,
@@ -668,7 +684,8 @@ app.put('/api/mainasset/:id', async (req, res) => {
         image3 = $16,
         image4 = $17,
         image5 = $18,
-        quantity = $20
+        quantity = $20,
+        main_asset_id = $21
       WHERE main_asset_id = $19
     `;
     const values = [
@@ -692,21 +709,33 @@ app.put('/api/mainasset/:id', async (req, res) => {
       image5 || null,
       assetId,
       quantity === '' || quantity == null ? null : parseInt(quantity, 10),
+      newId,
     ];
 
-    // เรียกใช้คำสั่ง SQL
-    const result = await pool.query(query, values);
-
-    if (result.rowCount > 0) {
-      // ส่งคำตอบกลับเมื่ออัปเดตสำเร็จ
-      res.status(200).json({ message: 'อัปเดตข้อมูลครุภัณฑ์สำเร็จ' });
-    } else {
-      // ถ้าไม่พบข้อมูลที่ต้องการอัปเดต
-      res.status(404).json({ message: 'ไม่พบข้อมูลครุภัณฑ์ที่ต้องการอัปเดต' });
+    // subasset ตามไปเอง (FK ON UPDATE CASCADE), assetcurriculum ไม่มี FK -> อัปเดตเอง
+    const result = await client.query(query, values);
+    if (result.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'ไม่พบข้อมูลครุภัณฑ์ที่ต้องการอัปเดต' });
     }
+    if (renaming) {
+      await client.query(
+        'UPDATE assetcurriculum SET main_asset_id = $1 WHERE main_asset_id = $2',
+        [newId, assetId]
+      );
+    }
+    await client.query('COMMIT');
+
+    res.status(200).json({ message: 'อัปเดตข้อมูลครุภัณฑ์สำเร็จ', main_asset_id: newId });
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('เกิดข้อผิดพลาดในการอัปเดตข้อมูล:', error);
+    if (error.code === '23505') {
+      return res.status(409).json({ error: `รหัสทรัพย์สิน ${newId} มีอยู่แล้ว` });
+    }
     res.status(500).json({ error: 'เกิดข้อผิดพลาดในการอัปเดตข้อมูล' });
+  } finally {
+    client.release();
   }
 });
 
@@ -1626,7 +1655,7 @@ app.post('/api/login', async (req, res) => {
 //************************************************Home***************************************************************** */
 
 // แหล่งเงินที่แสดงในตัวกรองหน้าแรกเสมอ (รวมกับค่าที่มีอยู่จริงในฐานข้อมูล)
-const DEFAULT_FUND_TYPES = ['เงินงบประมาณ', 'เงินรายได้', 'เงินสะสมคลัง', 'เงินคงคลัง'];
+const DEFAULT_FUND_TYPES = ['เงินงบประมาณ', 'เงินรายได้', 'เงินสะสมคลัง'];
 const DEFAULT_ASSET_STATUSES = ['ปกติ', 'ส่งซ่อม', 'ชำรุด', 'บริจาค/โอน', 'รับโอน', 'จำหน่าย'];
 
 const uniqueMerge = (base, extra) => {

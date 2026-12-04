@@ -34,6 +34,8 @@ Developed for internal use by the Faculty of Industrial Education and Technology
 
 ## การรันด้วย Docker Compose
 
+> ติดตั้งบน VPS (Ubuntu 24.04 LTS) ดูขั้นตอนครบที่ [deploy/README.md](deploy/README.md)
+
 ระบบประกอบด้วย 4 container
 
 | service | หน้าที่ |
@@ -95,6 +97,7 @@ migration ใน `server/migrations/` (ฐานข้อมูล production �
 | `2026-12-04b_users_email_unique.sql` | อีเมลผู้ใช้ตัวพิมพ์เล็กและห้ามซ้ำ |
 | `2026-12-04c_department_on_delete_restrict.sql` | ห้ามลบภาควิชาที่ยังมีข้อมูลผูกอยู่ |
 | `2026-12-04d_fix_sequences.sql` | แก้ sequence ที่ต่ำกว่ารหัสที่มีอยู่ (เพิ่มภาควิชา/หลักสูตร/ประเภทสินทรัพย์แล้ว error) |
+| `2026-12-04e_merge_asset_sets.sql` | รวมชุดครุภัณฑ์ที่เคยบันทึกพัสดุย่อยเป็นพัสดุหลักแยกแถว ให้เป็นพัสดุหลัก + พัสดุย่อย (ตรวจรายการใน `2026-12-04e_merge_asset_sets.md` ก่อนรัน) |
 
 รายละเอียดด้านความปลอดภัยดูที่ [SECURITY.md](SECURITY.md)
 

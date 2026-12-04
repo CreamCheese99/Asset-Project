@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import API from "../API";
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import Breadcrumb7 from "../components/Breadcrumb7";
 import ActionButtons3 from "../components/ActionButtons3";
 import { FaEdit, FaTrash } from "react-icons/fa";
@@ -49,7 +49,10 @@ const emptySub = {
 };
 
 const EditInfo = () => {
+  // id ใน URL = รหัสทรัพย์สินที่บันทึกอยู่ในฐานข้อมูลตอนนี้ (ใช้เรียก API เสมอ)
+  // mainAsset.main_asset_id = ค่าในช่องที่กำลังแก้ (อาจเป็นรหัสใหม่ที่ยังไม่บันทึก)
   const { id } = useParams();
+  const navigate = useNavigate();
   const roleId = localStorage.getItem("roleId");
   const userDepartmentId = localStorage.getItem("departmentId");
   const staff = isDepartmentStaff();
@@ -112,23 +115,37 @@ const EditInfo = () => {
   };
 
   const handleSaveMainasset = async () => {
+    const newId = (mainAsset?.main_asset_id || "").trim();
+    if (!newId) {
+      alert("กรุณากรอกรหัสทรัพย์สิน");
+      return;
+    }
     if (!mainAsset?.main_asset_name) {
       alert("กรุณากรอกชื่อสินทรัพย์");
+      return;
+    }
+    const renaming = newId !== id;
+    if (renaming && !window.confirm(`ยืนยันเปลี่ยนรหัสทรัพย์สิน\nจาก: ${id}\nเป็น: ${newId}`)) {
       return;
     }
     setSaving(true);
     try {
       const payload = {
         ...mainAsset,
+        main_asset_id: newId,
         department_id: staff ? userDepartmentId : mainAsset.department_id,
         budget_limit: mainAsset.budget_limit === "" ? 0 : mainAsset.budget_limit,
         quantity: mainAsset.quantity === "" ? null : mainAsset.quantity,
       };
-      await API.put(`/mainasset/${encodeURIComponent(mainAsset.main_asset_id)}`, payload);
+      await API.put(`/mainasset/${encodeURIComponent(id)}`, payload);
       const dept = departments.find((d) => String(d.department_id) === String(payload.department_id));
       if (dept) handleChange("department_name", dept.department_name);
-      alert("บันทึกข้อมูลสำเร็จ");
       setDirty(false);
+      alert("บันทึกข้อมูลสำเร็จ");
+      if (renaming) {
+        // เปลี่ยน URL ให้ตรงกับรหัสใหม่ (หน้าโหลดข้อมูลใหม่จากรหัสนั้น)
+        navigate(`/edit-info/${encodeURIComponent(newId)}`, { replace: true });
+      }
     } catch (err) {
       console.error("Error saving data:", err);
       alert(err.response?.data?.error || err.response?.data?.message || "เกิดข้อผิดพลาดในการบันทึกข้อมูล");
@@ -143,7 +160,7 @@ const EditInfo = () => {
     const formData = new FormData();
     formData.append("image", file);
     formData.append("index", index);
-    formData.append("asset_id", mainAsset.main_asset_id);
+    formData.append("asset_id", id);
 
     API.post("/update-image", formData, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -198,7 +215,7 @@ const EditInfo = () => {
       sub_asset_code: f.sub_asset_code.trim(),
       quantity: parseInt(f.quantity, 10),
       unit_price: parseFloat(f.unit_price),
-      main_asset_id: mainAsset.main_asset_id,
+      main_asset_id: id,
     };
 
     setSavingSub(true);
@@ -311,7 +328,17 @@ const EditInfo = () => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-gray-700 text-sm mb-2">รหัสทรัพย์สิน</label>
-              <input type="text" className={inputClass(false)} value={mainAsset.main_asset_id || ""} readOnly />
+              <input
+                type="text"
+                className={inputClass(editable)}
+                value={mainAsset.main_asset_id ?? ""}
+                readOnly={!editable}
+                maxLength={100}
+                onChange={(e) => handleChange("main_asset_id", e.target.value)}
+              />
+              {editable && (mainAsset.main_asset_id ?? "").trim() !== id && (
+                <p className="text-xs text-orange-600 mt-1">รหัสเดิม: {id} (จะเปลี่ยนเมื่อกดบันทึก)</p>
+              )}
             </div>
             <div>
               <label className="block text-gray-700 text-sm mb-2">{DEPARTMENT_LABEL}</label>

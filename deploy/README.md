@@ -1,0 +1,107 @@
+# ติดตั้งบน VPS (Ubuntu 24.04 LTS)
+
+ระบบทั้งหมดรันด้วย Docker Compose: `nginx` (HTTPS/reverse proxy) + `frontend` + `server` + `db` (PostgreSQL 16)
+
+## สิ่งที่ต้องมี
+
+- VPS Ubuntu 24.04 LTS (แนะนำ 2 vCPU, RAM 2 GB, ดิสก์ 20 GB ขึ้นไป) และสิทธิ์ `sudo` ผ่าน SSH
+- โดเมนที่ชี้ (DNS A record) มาที่ IP ของ VPS — ถ้าต้องการ HTTPS
+- ไฟล์ข้อมูล `asset-data-bundle.tar.gz` (ฐานข้อมูลที่ปรับปรุงแล้ว + รูปภาพ) — **มีข้อมูลส่วนบุคคล (อีเมลผู้ใช้) ห้าม commit ขึ้น git**
+
+> **LDAP:** โหมด production ล็อกอินผ่าน LDAP ของสถาบันที่ `10.252.92.100:389` ซึ่งเป็น IP ภายในเครือข่าย
+> VPS ต้องเข้าถึง IP นี้ได้ (อยู่ในเครือข่ายสถาบัน หรือมี VPN) ไม่เช่นนั้นจะล็อกอินไม่ได้
+> ตรวจจาก VPS ด้วย `nc -zv 10.252.92.100 389`
+
+## 1. เตรียมไฟล์ข้อมูล (บนเครื่องที่มีข้อมูล)
+
+```bash
+bash deploy/make-data-bundle.sh
+```
+
+ได้ไฟล์ `data/deploy/asset-data-bundle.tar.gz` ประกอบด้วย
+
+- `db-backup/assets_2026-12-04.dump` — ฐานข้อมูลจาก backup 2026-11-28 ที่รัน migration ทั้ง 5 ไฟล์แล้ว
+  (ป้ายชื่อ, จำนวนครุภัณฑ์, รหัสพัสดุย่อย, อีเมลไม่ซ้ำ, ON DELETE RESTRICT, แก้ sequence, รวมชุดครุภัณฑ์ 19 ชุด)
+- `uploads/` — รูปภาพครุภัณฑ์
+
+ส่งขึ้น VPS:
+
+```bash
+scp data/deploy/asset-data-bundle.tar.gz <user>@<vps>:~/
+```
+
+## 2. ติดตั้ง (บน VPS)
+
+```bash
+git clone https://github.com/surachai-p/Asset-Project.git
+cd Asset-Project
+```
+
+เลือกแบบใดแบบหนึ่ง
+
+**HTTPS ด้วย Let's Encrypt (ฟรี, ต่ออายุอัตโนมัติ)** — โดเมนต้องชี้มาที่ VPS แล้ว
+
+```bash
+sudo bash deploy/install-ubuntu.sh --bundle ~/asset-data-bundle.tar.gz --letsencrypt asset.example.ac.th --email admin@example.ac.th
+```
+
+**HTTPS ด้วยใบรับรองเดิม** (เช่น `server.crt` / `server.key` จากเครื่อง Apache เดิม) — วางไฟล์ไว้ที่ `nginx/certs/` ก่อน แล้ว
+
+```bash
+sudo bash deploy/install-ubuntu.sh --bundle ~/asset-data-bundle.tar.gz
+```
+
+**HTTP อย่างเดียว** (ทดสอบ / ยังไม่มีโดเมน)
+
+```bash
+sudo bash deploy/install-ubuntu.sh --bundle ~/asset-data-bundle.tar.gz --http-only
+```
+
+สคริปต์จะ
+
+1. ติดตั้ง Docker Engine + Compose plugin จาก repository ทางการของ Docker
+2. เปิด firewall (ufw) ให้ SSH, 80, 443
+3. สร้าง `.env` พร้อม `DB_PASSWORD` และ `JWT_SECRET` แบบสุ่ม (`APP_MODE=production`)
+4. แตกไฟล์ข้อมูลไปที่ `data/` และตั้งสิทธิ์โฟลเดอร์รูปภาพ
+5. (ถ้าเลือก) ขอใบรับรอง Let's Encrypt และตั้ง hook ต่ออายุ
+6. build และเปิดระบบ — ครั้งแรกฐานข้อมูลจะ restore จากไฟล์ `.dump` และรัน migration อัตโนมัติ
+
+ตรวจผล: `docker compose ps` ทุก service ต้องเป็น `Up` และ log ฐานข้อมูลต้องมี `>> restore ...`
+
+## 3. หลังติดตั้ง
+
+- ผู้ใช้ทุกคนต้องมีอีเมลอยู่ในตาราง `users` จึงจะล็อกอินได้ (ข้อมูลเดิมมี 3 บัญชี)
+- เพิ่ม/แก้บทบาทผู้ใช้ที่เมนู **จัดการสิทธิ์** ด้วยบัญชีแอดมิน (role 2)
+- ไฟล์ `.env` เก็บรหัสผ่านฐานข้อมูลและ `JWT_SECRET` — สำรองไว้ในที่ปลอดภัย (`chmod 600` แล้ว)
+- ลบ `~/asset-data-bundle.tar.gz` เมื่อติดตั้งเสร็จ
+
+## งานดูแลระบบ
+
+| งาน | คำสั่ง (ในโฟลเดอร์โปรเจกต์) |
+|---|---|
+| ดูสถานะ | `docker compose ps` |
+| ดู log / audit log | `docker compose logs -f server` |
+| สำรองฐานข้อมูล | `docker compose exec -T db pg_dump -U postgres -Fc assets > ~/assets_$(date +%F).dump` |
+| สำรองรูปภาพ | `tar -czf ~/uploads_$(date +%F).tar.gz -C data uploads` |
+| อัปเดตเวอร์ชันใหม่ | `git pull && docker compose up -d --build` แล้วรัน migration ใหม่ (ถ้ามี) ด้านล่าง |
+| รัน migration กับฐานข้อมูลที่มีอยู่ | `docker compose exec -T db psql -U postgres -d assets -v ON_ERROR_STOP=1 < server/migrations/<ไฟล์>.sql` |
+| หยุด / เริ่มระบบ | `docker compose stop` / `docker compose start` |
+
+สำรองอัตโนมัติทุกคืน (เก็บ 14 วัน) — เพิ่มใน `sudo crontab -e`:
+
+```cron
+0 2 * * * cd /home/<user>/Asset-Project && docker compose exec -T db pg_dump -U postgres -Fc assets > /var/backups/assets_$(date +\%F).dump && find /var/backups -name 'assets_*.dump' -mtime +14 -delete
+```
+
+### กู้คืนจากไฟล์สำรอง
+
+```bash
+docker compose stop server
+docker compose exec -T db dropdb -U postgres assets
+docker compose exec -T db createdb -U postgres assets
+docker compose exec -T db pg_restore -U postgres -d assets --no-owner < ~/assets_YYYY-MM-DD.dump
+docker compose start server
+```
+
+> `docker compose down -v` ลบฐานข้อมูลทั้งหมด (volume `pgdata`) แล้วครั้งถัดไปจะ restore จากไฟล์ใน `data/db-backup/` ใหม่
+> ใช้เฉพาะเมื่อต้องการเริ่มต้นใหม่จริง ๆ

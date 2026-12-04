@@ -14,7 +14,7 @@ const SearchForm = ({ onFilter }) => {
   const lockedDepartmentId = isDepartmentStaff() ? localStorage.getItem("departmentId") || "" : "";
 
   const [filters, setFilters] = useState({
-    main_asset_id: "",
+    keyword: "", // ค้นหาจากรหัสหรือชื่อทรัพย์สิน
     department_id: lockedDepartmentId,
     status: "",
     asset_type: "",
@@ -81,7 +81,7 @@ const SearchForm = ({ onFilter }) => {
 
   const handleSearch = () => {
     const formattedFilters = {
-      main_asset_id: filters.main_asset_id.trim(),
+      keyword: filters.keyword.trim(),
       department_id: lockedDepartmentId || filters.department_id,
       status: filters.status,
       asset_type: filters.asset_type,
@@ -188,13 +188,20 @@ const SearchForm = ({ onFilter }) => {
       </div>
 
       <div className="mb-6 mt-6 p-4 bg-gray-50 rounded-lg">
-        <label className="block text-sm font-semibold text-gray-700 mb-2">รหัสทรัพย์สิน</label>
+        <label className="block text-sm font-semibold text-gray-700 mb-2">รหัสทรัพย์สิน/ชื่อทรัพย์สิน</label>
         <input
           type="text"
-          name="main_asset_id"
-          value={filters.main_asset_id}
+          name="keyword"
+          value={filters.keyword}
           onChange={handleChange}
-          placeholder="สมอ.xxx-xxx-xxxx/61"
+          // กด Enter = กดปุ่ม "แสดงข้อมูล" (ไม่นับตอนกำลังเลือกคำจาก IME)
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              handleSearch();
+            }
+          }}
+          placeholder="เช่น สมอ.xxx-xxx-xxxx/61 หรือ ชื่อครุภัณฑ์"
           className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
         />
       </div>
