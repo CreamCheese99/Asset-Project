@@ -117,6 +117,14 @@ sudo docker compose logs db | grep '>>'
 > **LDAP:** โหมด production ล็อกอินผ่าน LDAP ของสถาบันที่ `10.252.92.100:389` (IP ภายใน)
 > VPS ต้องเข้าถึงได้ ตรวจด้วย `nc -zv 10.252.92.100 389` ไม่เช่นนั้นจะล็อกอินไม่ได้
 
+### 5. อัปเดตเมื่อมีโค้ดใหม่
+
+push ขึ้น GitHub แล้ว ที่ VPS รันคำสั่งเดียว (ดึงโค้ด, สำรองฐานข้อมูล, build ใหม่, รัน migration)
+
+```bash
+cd ~/Asset-Project && sudo bash deploy/update.sh
+```
+
 รายละเอียดเพิ่มเติม (สำรองข้อมูลอัตโนมัติ, อัปเดตเวอร์ชัน, กู้คืน) ดูที่ [deploy/README.md](deploy/README.md)
 
 ## รันทดสอบบนเครื่องตัวเอง (macOS / Linux, HTTP)
@@ -166,7 +174,7 @@ migration ใน `server/migrations/` (ฐานข้อมูล production �
 
 รายละเอียดด้านความปลอดภัยดูที่ [SECURITY.md](SECURITY.md)
 
-รัน migration ใหม่กับฐานข้อมูลที่มีอยู่แล้ว:
+รัน migration กับฐานข้อมูลที่มีอยู่แล้วทีละไฟล์ (`deploy/update.sh` รันให้ครบทุกไฟล์อยู่แล้ว):
 
 ```bash
 docker compose exec -T db psql -U postgres -d assets < server/migrations/<ไฟล์>.sql
