@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { FaTable } from "react-icons/fa";
 import API from "../API";
 import {
   DEPARTMENT_LABEL,
@@ -73,25 +72,23 @@ const SearchForm = ({ onFilter }) => {
       });
   }, []);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFilters((prev) => ({ ...prev, [name]: value }));
+  // ส่งตัวกรองไปยัง Parent Component (ค่าเริ่มต้น = ค่าปัจจุบันในฟอร์ม)
+  const handleSearch = (current = filters) => {
+    onFilter({
+      keyword: current.keyword.trim(),
+      department_id: lockedDepartmentId || current.department_id,
+      status: current.status,
+      asset_type: current.asset_type,
+      fiscal_year: current.fiscal_year,
+      budget_type: current.budget_type,
+    });
   };
 
-
-  const handleSearch = () => {
-    const formattedFilters = {
-      keyword: filters.keyword.trim(),
-      department_id: lockedDepartmentId || filters.department_id,
-      status: filters.status,
-      asset_type: filters.asset_type,
-      fiscal_year: filters.fiscal_year,
-      budget_type: filters.budget_type,
-  
-    };
-
-    console.log("Filters ส่งออก:", formattedFilters);
-    onFilter(formattedFilters); // ส่งข้อมูลฟิลเตอร์ไปยัง Parent Component
+  // เปลี่ยนค่า combo box หรือพิมพ์คำค้น -> กรองข้อมูลทันที
+  const handleFilterChange = (e) => {
+    const next = { ...filters, [e.target.name]: e.target.value };
+    setFilters(next);
+    handleSearch(next);
   };
 
 
@@ -107,7 +104,7 @@ const SearchForm = ({ onFilter }) => {
                <select
                 name="fiscal_year"
                 value={filters.fiscal_year}
-                onChange={handleChange}
+                onChange={handleFilterChange}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
@@ -125,7 +122,7 @@ const SearchForm = ({ onFilter }) => {
               <select
                 name="department_id"
                 value={filters.department_id}
-                onChange={handleChange}
+                onChange={handleFilterChange}
                 disabled={!!lockedDepartmentId}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
@@ -144,7 +141,7 @@ const SearchForm = ({ onFilter }) => {
               <select
                 name="asset_type"
                 value={filters.asset_type}
-                onChange={handleChange}
+                onChange={handleFilterChange}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
@@ -160,7 +157,7 @@ const SearchForm = ({ onFilter }) => {
               <select
                 name="status"
                 value={filters.status}
-                onChange={handleChange}
+                onChange={handleFilterChange}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
@@ -176,7 +173,7 @@ const SearchForm = ({ onFilter }) => {
               <select
                 name="budget_type"
                 value={filters.budget_type}
-                onChange={handleChange}
+                onChange={handleFilterChange}
                 className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">-- กรุณาเลือก --</option>
@@ -187,32 +184,16 @@ const SearchForm = ({ onFilter }) => {
             </div>
       </div>
 
-      <div className="mb-6 mt-6 p-4 bg-gray-50 rounded-lg">
+      <div className="mt-6 p-4 bg-gray-50 rounded-lg">
         <label className="block text-sm font-semibold text-gray-700 mb-2">รหัสทรัพย์สิน/ชื่อทรัพย์สิน</label>
         <input
           type="text"
           name="keyword"
           value={filters.keyword}
-          onChange={handleChange}
-          // กด Enter = กดปุ่ม "แสดงข้อมูล" (ไม่นับตอนกำลังเลือกคำจาก IME)
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              handleSearch();
-            }
-          }}
+          onChange={handleFilterChange}
           placeholder="เช่น สมอ.xxx-xxx-xxxx/61 หรือ ชื่อครุภัณฑ์"
           className="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-blue-500"
         />
-      </div>
-
-      <div className="flex justify-end mt-6">
-        <button
-          onClick={handleSearch}
-          className="flex items-center gap-2 bg-blue-600 text-white px-6 py-2 rounded-lg shadow-md hover:bg-blue-700 transition duration-200"
-        >
-          <FaTable /> แสดงข้อมูล
-        </button>
       </div>
     </div>
   );
