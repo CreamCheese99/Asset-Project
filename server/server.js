@@ -1974,6 +1974,9 @@ app.get('/api/getData', async (req, res) => {
   }
 });
 
+// สำรองข้อมูล (ฐานข้อมูล / ฐานข้อมูล+รูปภาพ)
+require('./backup').registerBackupRoutes(app, { uploadDir: UPLOAD_DIR });
+
 // เส้นทางที่ไม่มีอยู่
 app.use('/api', (req, res) => res.status(404).json({ error: 'ไม่พบเส้นทางที่ร้องขอ' }));
 

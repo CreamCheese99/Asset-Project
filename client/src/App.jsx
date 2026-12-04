@@ -10,6 +10,7 @@ import Login from './pages/Login'
 import ShowInfo from './pages/ShowInfo'
 import EditInfo from './pages/EditInfo'
 import GuideBook from './pages/GuideBook'
+import Backup from './pages/Backup'
 
 import { useEffect, useState } from 'react';
 import { canEditAssets } from './constants/options';
@@ -56,6 +57,7 @@ function App() {
           <Route path="/show-info/:id" element={<ShowInfo/>}/>
           <Route path="/edit-info/:id" element={<EditInfo/>}/>
           <Route path="/guidebook" element={<GuideBook/>}/>
+          <Route path="/backup" element={<RoleRoute roles={['2', '3']}><Backup /></RoleRoute>} />
           
         </Route>
       </Routes>

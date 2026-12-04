@@ -233,7 +233,7 @@ const Permissions = () => {
   };
 
   return (
-    <div className="container mx-auto p-4 bg-white rounded-lg shadow-md rounded-xl">
+    <div className="container mx-auto p-4 mt-4 bg-white rounded-lg shadow-md rounded-xl">
       <h2 className="text-2xl font-bold mb-4 text-gray-700">จัดการสิทธิ์ผู้ใช้งาน</h2>
       <div className="flex flex-wrap gap-2 mb-4">
         <button

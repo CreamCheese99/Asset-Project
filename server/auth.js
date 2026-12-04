@@ -89,6 +89,7 @@ const POLICIES = [
   [WRITE, /^\/department/, MASTER_DATA_EDITORS],
   [WRITE, /^\/asset_type/, MASTER_DATA_EDITORS],
   [['GET', ...WRITE], /^\/users/, USER_MANAGERS],
+  [['GET', ...WRITE], /^\/backup/, USER_MANAGERS], // สำรองข้อมูล: แอดมินและเจ้าหน้าที่ประจำคณะ
 ];
 
 function authorize(req, res, next) {
@@ -116,12 +117,20 @@ const canAccessDepartment = (user, departmentId) => {
 function auditLog(req, res, next) {
   if (!WRITE.includes(req.method)) return next();
   const started = Date.now();
-  res.on('finish', () => {
+  // บันทึกครั้งเดียว: ปกติเกิด 'finish' แต่คำตอบขนาดใหญ่ผ่าน proxy (เช่นไฟล์สำรองข้อมูล)
+  // บางครั้งการเชื่อมต่อปิดก่อน 'finish' จึงใช้ 'close' สำรองไว้ด้วย
+  let logged = false;
+  const log = () => {
+    if (logged) return;
+    logged = true;
     const who = req.user ? `user=${req.user.id} role=${req.user.role}` : 'user=-';
+    const note = res.writableFinished ? '' : ' [closed]';
     console.log(
-      `[audit] ${new Date().toISOString()} ${who} ip=${req.ip} ${req.method} ${req.originalUrl} -> ${res.statusCode} (${Date.now() - started}ms)`
+      `[audit] ${new Date().toISOString()} ${who} ip=${req.ip} ${req.method} ${req.originalUrl} -> ${res.statusCode}${note} (${Date.now() - started}ms)`
     );
-  });
+  };
+  res.on('finish', log);
+  res.on('close', log);
   next();
 }
 
